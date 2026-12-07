@@ -144,3 +144,4 @@ export function AssignmentDetailClient({ item }: { item: AssignmentItem }) {
     </div>
   );
 }
+
