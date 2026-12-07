@@ -135,7 +135,7 @@ export function PublicLayout({ children }: { children: React.ReactNode }) {
         </div>
         <div className="border-t border-[var(--border-inverse)]">
           <div className="mx-auto max-w-[1200px] px-4 py-4 text-xs text-[var(--slate-400)] md:px-6">
-            © {new Date().getFullYear()} JASKRON Technologies Pvt Ltd. All rights reserved.
+            © 2026 JASKRON Technologies Pvt Ltd. All rights reserved.
           </div>
         </div>
       </footer>
