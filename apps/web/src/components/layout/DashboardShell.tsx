@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import { Suspense } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Bell, LogOut, Menu, X } from 'lucide-react';
@@ -20,6 +21,47 @@ export interface DashboardShellProps {
   children: React.ReactNode;
 }
 
+function SidebarNav({
+  navItems,
+  onNavigate,
+}: {
+  navItems: NavItem[];
+  onNavigate: () => void;
+}) {
+  const pathname = usePathname();
+
+  return (
+    <nav aria-label="Dashboard" className="flex-1 space-y-1 overflow-y-auto px-3 py-4">
+      {navItems.map((item) => {
+        const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
+        return (
+          <Link
+            key={item.href}
+            href={item.href}
+            onClick={onNavigate}
+            className={[
+              'flex h-10 items-center justify-between rounded-[var(--radius-md)] px-3 text-sm transition-colors duration-120',
+              active
+                ? 'bg-[var(--action-bg)] font-semibold text-[var(--white)]'
+                : 'font-medium text-[var(--slate-300)] hover:bg-[var(--navy-800)] hover:text-[var(--white)]',
+            ].join(' ')}
+          >
+            <span className="flex items-center gap-3">
+              {item.icon}
+              <span>{item.label}</span>
+            </span>
+            {item.badge !== undefined && item.badge > 0 && (
+              <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-[var(--orange-700)] px-1.5 text-[11px] font-semibold text-[var(--white)]">
+                {item.badge}
+              </span>
+            )}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
+
 export function DashboardShell({
   title,
   navItems,
@@ -27,7 +69,6 @@ export function DashboardShell({
   userRole = 'learner',
   children,
 }: DashboardShellProps) {
-  const pathname = usePathname();
   const [drawerOpen, setDrawerOpen] = React.useState(false);
 
   const sidebarContent = (
@@ -46,34 +87,9 @@ export function DashboardShell({
         </button>
       </div>
 
-      <nav aria-label="Dashboard" className="flex-1 space-y-1 overflow-y-auto px-3 py-4">
-        {navItems.map((item) => {
-          const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
-          return (
-            <Link
-              key={item.href}
-              href={item.href}
-              onClick={() => setDrawerOpen(false)}
-              className={[
-                'flex h-10 items-center justify-between rounded-[var(--radius-md)] px-3 text-sm transition-colors duration-120',
-                active
-                  ? 'bg-[var(--action-bg)] font-semibold text-[var(--white)]'
-                  : 'font-medium text-[var(--slate-300)] hover:bg-[var(--navy-800)] hover:text-[var(--white)]',
-              ].join(' ')}
-            >
-              <span className="flex items-center gap-3">
-                {item.icon}
-                <span>{item.label}</span>
-              </span>
-              {item.badge !== undefined && item.badge > 0 && (
-                <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-[var(--orange-700)] px-1.5 text-[11px] font-semibold text-[var(--white)]">
-                  {item.badge}
-                </span>
-              )}
-            </Link>
-          );
-        })}
-      </nav>
+      <Suspense fallback={<div className="flex-1 px-3 py-4" />}>
+        <SidebarNav navItems={navItems} onNavigate={() => setDrawerOpen(false)} />
+      </Suspense>
 
       <div className="border-t border-[var(--border-inverse)] p-4">
         <div className="flex items-center justify-between gap-2">

@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import { Suspense } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Menu, X } from 'lucide-react';
@@ -14,8 +15,32 @@ const navLinks = [
   { href: '/contact', label: 'Contact' },
 ];
 
-export function PublicLayout({ children }: { children: React.ReactNode }) {
+function DesktopNavLinks() {
   const pathname = usePathname();
+  return (
+    <nav aria-label="Primary" className="hidden items-center gap-6 lg:flex">
+      {navLinks.map((item) => {
+        const active = pathname === item.href;
+        return (
+          <Link
+            key={item.href}
+            href={item.href}
+            className={[
+              'py-1 text-sm font-medium transition-colors duration-120',
+              active
+                ? 'border-b-2 border-[var(--orange-600)] text-[var(--text-heading)]'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-heading)]',
+            ].join(' ')}
+          >
+            {item.label}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
+
+export function PublicLayout({ children }: { children: React.ReactNode }) {
   const [mobileOpen, setMobileOpen] = React.useState(false);
 
   return (
@@ -26,25 +51,23 @@ export function PublicLayout({ children }: { children: React.ReactNode }) {
             JASKRON <span className="text-[var(--orange-600)]">Learn</span>
           </Link>
 
-          <nav aria-label="Primary" className="hidden items-center gap-6 lg:flex">
-            {navLinks.map((item) => {
-              const active = pathname === item.href;
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  className={[
-                    'py-1 text-sm font-medium transition-colors duration-120',
-                    active
-                      ? 'border-b-2 border-[var(--orange-600)] text-[var(--text-heading)]'
-                      : 'text-[var(--text-secondary)] hover:text-[var(--text-heading)]',
-                  ].join(' ')}
-                >
-                  {item.label}
-                </Link>
-              );
-            })}
-          </nav>
+          <Suspense
+            fallback={
+              <nav aria-label="Primary" className="hidden items-center gap-6 lg:flex">
+                {navLinks.map((item) => (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    className="py-1 text-sm font-medium text-[var(--text-secondary)]"
+                  >
+                    {item.label}
+                  </Link>
+                ))}
+              </nav>
+            }
+          >
+            <DesktopNavLinks />
+          </Suspense>
 
           <div className="hidden items-center gap-3 lg:flex">
             <Link href="/login">
