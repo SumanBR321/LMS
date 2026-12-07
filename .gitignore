@@ -1,2 +1,26 @@
+# Planning docs (kept local)
 *.md
 !README.md
+
+# Dependencies
+node_modules/
+
+# Environment & secrets (NEVER commit)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+
+# Build outputs
+.next/
+dist/
+build/
+out/
+
+# Logs & OS
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db

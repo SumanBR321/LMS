@@ -1,0 +1,93 @@
+@import "tailwindcss";
+
+:root {
+  /* Brand orange */
+  --orange-50: #FFF7ED;
+  --orange-100: #FFEDD5;
+  --orange-500: #F2721F;
+  --orange-600: #EA580C;
+  --orange-700: #C2410C;
+  --orange-800: #9A3412;
+  --orange-900: #7C2D12;
+
+  /* Navy / ink */
+  --navy-950: #0B1220;
+  --navy-900: #101B2E;
+  --navy-800: #1B2740;
+  --navy-700: #22314F;
+  --slate-600: #455972;
+
+  /* Slate neutrals */
+  --slate-500: #64748B;
+  --slate-400: #94A3B8;
+  --slate-300: #CBD5E1;
+  --slate-200: #E2E8F0;
+  --slate-100: #F1F5F9;
+  --slate-50: #F8FAFC;
+  --white: #FFFFFF;
+  --linen: #F8EFE7;
+  --ink-body: #33353D;
+
+  /* Semantic surfaces */
+  --bg-canvas: var(--slate-100);
+  --bg-surface: var(--white);
+  --bg-subtle: var(--slate-50);
+  --bg-marketing: var(--linen);
+  --bg-inverse: var(--navy-900);
+  --bg-inverse-deep: var(--navy-950);
+  --bg-brand-tint: var(--orange-50);
+
+  /* Semantic text */
+  --text-heading: var(--navy-950);
+  --text-body: var(--ink-body);
+  --text-secondary: var(--slate-600);
+  --text-muted: var(--slate-500);
+  --text-on-inverse: var(--white);
+  --text-secondary-on-inverse: var(--slate-300);
+  --text-link: var(--orange-700);
+  --text-link-hover: var(--orange-800);
+
+  /* Borders */
+  --border-subtle: var(--slate-200);
+  --border-default: var(--slate-300);
+  --border-strong: var(--slate-400);
+  --border-inverse: var(--navy-800);
+
+  /* Actions */
+  --action-bg: var(--orange-700);
+  --action-bg-hover: var(--orange-800);
+  --action-bg-active: var(--orange-900);
+  --action-text: var(--white);
+  --accent: var(--orange-600);
+  --accent-on-dark: var(--orange-500);
+
+  /* Focus */
+  --focus-ring: var(--orange-600);
+  --focus-ring-on-dark: var(--white);
+
+  /* Overlay */
+  --overlay: rgba(11, 18, 32, 0.56);
+
+  /* Radii */
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-full: 9999px;
+
+  /* Elevation */
+  --shadow-sm: 0 1px 2px rgba(11, 18, 32, 0.06);
+  --shadow-md: 0 4px 12px rgba(11, 18, 32, 0.08);
+  --shadow-lg: 0 12px 32px rgba(11, 18, 32, 0.16);
+}
+
+@theme inline {
+  --font-sans: var(--font-inter), system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", Arial, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+body {
+  background: var(--bg-surface);
+  color: var(--text-body);
+  font-family: var(--font-sans);
+}
