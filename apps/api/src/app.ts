@@ -1,0 +1,41 @@
+import express from 'express';
+import helmet from 'helmet';
+import cors from 'cors';
+import cookieParser from 'cookie-parser';
+import { pinoHttp } from 'pino-http';
+import { env } from './config/env.js';
+import { logger } from './lib/logger.js';
+import { requestIdMiddleware } from './middleware/requestId.js';
+import { defaultApiLimiter } from './middleware/rateLimit.js';
+import { errorHandler, notFoundHandler } from './middleware/error.js';
+
+export function createApp() {
+  const app = express();
+
+  app.disable('x-powered-by');
+  app.use(requestIdMiddleware);
+  app.use(helmet());
+  app.use(
+    cors({
+      origin: [env.APP_URL],
+      credentials: true,
+    }),
+  );
+  app.use(pinoHttp({ logger }));
+  app.use(cookieParser());
+  app.use(express.json({ limit: '100kb' }));
+  app.use(defaultApiLimiter);
+
+  app.get('/health', (_req, res) => {
+    res.status(200).json({
+      status: 'ok',
+      env: env.NODE_ENV,
+      timestamp: new Date().toISOString(),
+    });
+  });
+
+  app.use(notFoundHandler);
+  app.use(errorHandler);
+
+  return app;
+}
