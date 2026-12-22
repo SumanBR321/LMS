@@ -2,7 +2,7 @@ import { Suspense } from 'react';
 import { notFound } from 'next/navigation';
 import { CheckoutLayout } from '@/components/layout/CheckoutLayout';
 import { CheckoutClient } from '@/components/checkout/CheckoutClient';
-import { getBundleBySlug, getCourseBySlug } from '@/lib/mock-catalog';
+import { getBundle, getCourse } from '@/lib/catalog';
 
 async function CheckoutLoader({
   params,
@@ -12,7 +12,7 @@ async function CheckoutLoader({
   const { type, id } = await params;
 
   if (type === 'course') {
-    const course = getCourseBySlug(id);
+    const course = await getCourse(id);
     if (!course) notFound();
     return (
       <CheckoutClient
@@ -27,13 +27,8 @@ async function CheckoutLoader({
   }
 
   if (type === 'bundle') {
-    const bundle = getBundleBySlug(id);
+    const bundle = await getBundle(id);
     if (!bundle) notFound();
-    const includedCourses = bundle.courseSlugs
-      .map(getCourseBySlug)
-      .filter((c): c is NonNullable<typeof c> => Boolean(c))
-      .map((c) => c.title);
-
     return (
       <CheckoutClient
         item={{
@@ -41,7 +36,7 @@ async function CheckoutLoader({
           slug: bundle.slug,
           title: bundle.title,
           pricePaise: bundle.pricePaise,
-          includedCourses,
+          includedCourses: bundle.courses.map((c) => c.title),
         }}
       />
     );

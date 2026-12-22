@@ -1,36 +1,29 @@
 import type { MetadataRoute } from 'next';
-import { BUNDLES, COURSES } from '@/lib/mock-catalog';
+import { getAllCourses, getBundles } from '@/lib/catalog';
 
 const BASE_URL = process.env.NEXT_PUBLIC_APP_URL ?? 'https://learn.jaskronlearning.com';
 
-export default function sitemap(): MetadataRoute.Sitemap {
-  const staticRoutes = [
-    '',
-    '/courses',
-    '/bundles',
-    '/about',
-    '/contact',
-    '/verify-certificate',
-    '/terms',
-    '/privacy',
-    '/refund-policy',
-  ].map((path) => ({
+export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
+  const [courses, bundles] = await Promise.all([getAllCourses(), getBundles()]);
+  const entry = (path: string, priority: number) => ({
     url: `${BASE_URL}${path}`,
     changeFrequency: 'weekly' as const,
-    priority: path === '' ? 1 : 0.8,
-  }));
+    priority,
+  });
 
-  const courseRoutes = COURSES.map((course) => ({
-    url: `${BASE_URL}/courses/${course.slug}`,
-    changeFrequency: 'weekly' as const,
-    priority: 0.9,
-  }));
-
-  const bundleRoutes = BUNDLES.map((bundle) => ({
-    url: `${BASE_URL}/bundles/${bundle.slug}`,
-    changeFrequency: 'weekly' as const,
-    priority: 0.8,
-  }));
-
-  return [...staticRoutes, ...courseRoutes, ...bundleRoutes];
+  return [
+    entry('', 1),
+    ...[
+      '/courses',
+      '/bundles',
+      '/about',
+      '/contact',
+      '/verify-certificate',
+      '/terms',
+      '/privacy',
+      '/refund-policy',
+    ].map((path) => entry(path, 0.8)),
+    ...courses.map((course) => entry(`/courses/${course.slug}`, 0.9)),
+    ...bundles.map((bundle) => entry(`/bundles/${bundle.slug}`, 0.8)),
+  ];
 }

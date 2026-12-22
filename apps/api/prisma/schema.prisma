@@ -102,6 +102,7 @@ model User {
   certificates   Certificate[]
   notifications  Notification[]
   auditLogs      AuditLog[]
+  taughtCourses  Course[]
 
   @@index([email])
 }
@@ -174,6 +175,7 @@ model Course {
   updatedAt           DateTime     @updatedAt @db.Timestamptz
 
   category      Category?      @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  instructor    User?          @relation(fields: [instructorId], references: [id], onDelete: SetNull)
   modules       Module[]
   materials     Material[]
   bundleCourses BundleCourse[]

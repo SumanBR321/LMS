@@ -351,6 +351,133 @@ describe('Sessions and roles', () => {
   });
 });
 
+describe('Public catalog', () => {
+  /** One paid, one free, one draft and one deleted course, all in one category. */
+  async function createCatalog() {
+    const slug = crypto.randomUUID();
+    const instructor = await createUser({ role: 'instructor' });
+    const base = { category: { create: { slug, name: `Category ${slug}` } } };
+    const connect = { category: { connect: { slug } } };
+    const paid = await prisma.course.create({
+      data: {
+        ...base,
+        slug: `${slug}-paid`,
+        title: 'Paid course',
+        status: 'published',
+        level: 'Advanced',
+        pricePaise: PRICE,
+        compareAtPaise: PRICE * 2n,
+        instructor: { connect: { id: instructor.id } },
+      },
+    });
+    const hidden = { ...connect, title: 'Hidden course', pricePaise: PRICE };
+    const free = await prisma.course.create({
+      data: { ...connect, slug: `${slug}-free`, title: 'Free course', status: 'published', pricePaise: 0n, compareAtPaise: 0n },
+    });
+    const draft = await prisma.course.create({ data: { ...hidden, slug: `${slug}-draft` } });
+    const deleted = await prisma.course.create({
+      data: { ...hidden, slug: `${slug}-deleted`, status: 'published', deletedAt: new Date() },
+    });
+    return { slug, paid, free, draft, deleted };
+  }
+  const list = (query = '') => request(app).get(`/api/v1/courses${query}`);
+  const titles = (res: { body: { courses: { title: string }[] } }) => res.body.courses.map((c) => c.title);
+
+  it('lists, filters and sorts published courses only', async () => {
+    const { slug } = await createCatalog();
+    expect(titles(await list('?sort=price-asc'))).toEqual(['Free course', 'Paid course']);
+    expect(titles(await list('?sort=price-desc'))).toEqual(['Paid course', 'Free course']);
+    expect(titles(await list('?price=free'))).toEqual(['Free course']);
+    expect(titles(await list('?level=Advanced&level=Intermediate'))).toEqual(['Paid course']);
+    expect(titles(await list('?q=PAID'))).toEqual(['Paid course']);
+    expect(titles(await list('?q=test%20user'))).toEqual(['Paid course']);
+    expect(titles(await list(`?category=${slug}`))).toHaveLength(2);
+    expect(titles(await list('?category=unknown'))).toEqual([]);
+
+    const { body } = await request(app).get('/api/v1/categories');
+    expect(body.categories).toContainEqual(expect.objectContaining({ slug, courseCount: 2 }));
+  });
+
+  it('pages through courses without repeats', async () => {
+    await createCatalog();
+    const first = await list('?pageSize=1');
+    const second = await list('?pageSize=1&page=2');
+    expect(first.body).toMatchObject({ total: 2, page: 1, pageSize: 1 });
+    expect(titles(first)).not.toEqual(titles(second));
+    expect(titles(await list('?pageSize=1&page=3'))).toEqual([]);
+  });
+
+  it('puts courses with the most enrollments first by default', async () => {
+    const { paid } = await createCatalog();
+    const learner = await createUser();
+    await prisma.enrollment.create({
+      data: { userId: learner.id, courseId: paid.id, source: 'admin_grant' },
+    });
+    expect(titles(await list())).toEqual(['Paid course', 'Free course']);
+  });
+
+  it.each(['?sort=password', '?level=Expert', '?page=0', '?pageSize=1000', '?q[a]=b'])(
+    'rejects the invalid query %s',
+    async (query) => {
+      expect((await list(query)).status).toBe(400);
+    },
+  );
+
+  it('shows course details without internal fields', async () => {
+    const { paid, free, draft, deleted } = await createCatalog();
+    await createLesson(paid.id, true);
+    const { body } = await request(app).get(`/api/v1/courses/${paid.slug}`);
+    expect(body.course).toMatchObject({
+      pricePaise: Number(PRICE),
+      compareAtPaise: Number(PRICE) * 2,
+      instructorName: 'Test User',
+      isNew: true,
+      modules: [{ title: 'Module', lessons: [{ title: 'Lesson', isFreePreview: true }] }],
+    });
+    for (const field of ['instructorId', 'deletedAt', 'status', 'thumbnailKey', 'instructor']) {
+      expect(body.course).not.toHaveProperty(field);
+    }
+    expect(JSON.stringify(body)).not.toMatch(/videoAssetId|"body"|@example\.test/);
+
+    const freeCourse = (await request(app).get(`/api/v1/courses/${free.slug}`)).body.course;
+    expect(freeCourse).toMatchObject({ compareAtPaise: null, instructorName: null });
+    for (const { slug } of [draft, deleted]) {
+      expect((await request(app).get(`/api/v1/courses/${slug}`)).status).toBe(404);
+    }
+  });
+
+  it('hides unavailable courses in bundles, and bundles with nothing left', async () => {
+    const { paid, draft } = await createCatalog();
+    const createBundle = (slug: string, courseIds: string[]) =>
+      prisma.bundle.create({
+        data: {
+          slug,
+          title: slug,
+          pricePaise: PRICE,
+          status: 'published',
+          courses: { create: courseIds.map((courseId) => ({ courseId })) },
+        },
+      });
+    await createBundle('mixed', [paid.id, draft.id]);
+    const empty = await createBundle('empty', [draft.id]);
+
+    const { body } = await request(app).get('/api/v1/bundles');
+    expect(body.bundles.map((b: { slug: string }) => b.slug)).toEqual(['mixed']);
+    expect(titles({ body: (await request(app).get('/api/v1/bundles/mixed')).body.bundle })).toEqual([
+      'Paid course',
+    ]);
+    expect((await request(app).get('/api/v1/bundles/empty')).status).toBe(404);
+
+    const order = await request(app)
+      .post('/api/v1/orders')
+      .set('Cookie', cookiesFor(await createUser()))
+      .set('X-CSRF-Token', CSRF)
+      .set('Idempotency-Key', crypto.randomUUID())
+      .send({ itemType: 'bundle', itemId: empty.id });
+    expect(order.status).toBe(404);
+  });
+});
+
 describe('Own profile and sessions', () => {
   /** Signs in through the API so the cookies and session rows are the real ones. */
   async function signIn(user: { email: string }, device: string) {

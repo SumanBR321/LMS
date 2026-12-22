@@ -93,7 +93,7 @@ export default function AdminDashboardPage() {
         </div>
 
         {/* Recent payments */}
-        <Card className="overflow-hidden p-0">
+        <Card flush className="overflow-hidden">
           <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-5 py-4">
             <h3 className="text-base font-semibold text-[var(--text-heading)]">Recent Payments</h3>
             <Link

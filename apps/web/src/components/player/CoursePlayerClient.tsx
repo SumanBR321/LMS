@@ -245,7 +245,7 @@ export function CoursePlayerClient({
 
         {/* Right curriculum sidebar */}
         <aside className="lg:col-span-4">
-          <Card className="overflow-hidden p-0">
+          <Card flush className="overflow-hidden">
             <div className="border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-5 py-4">
               <h2 className="text-sm font-semibold text-[var(--text-heading)]">Course Curriculum</h2>
               <p className="mt-0.5 text-xs text-[var(--text-muted)]">

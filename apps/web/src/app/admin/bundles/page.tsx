@@ -4,7 +4,7 @@ import { ADMIN_NAV_ITEMS } from '@/lib/admin-nav';
 import { Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
-import { BUNDLES } from '@/lib/mock-catalog';
+import { ADMIN_BUNDLES } from '@/lib/mock-admin';
 import { formatInrFromPaise } from '@jaskron/shared';
 
 export default function AdminBundlesPage() {
@@ -27,7 +27,7 @@ export default function AdminBundlesPage() {
         </div>
 
         <div className="grid gap-4 md:grid-cols-2">
-          {BUNDLES.map((b) => (
+          {ADMIN_BUNDLES.map((b) => (
             <Card key={b.slug} compact className="flex flex-col justify-between">
               <div>
                 <div className="flex items-center justify-between gap-2">

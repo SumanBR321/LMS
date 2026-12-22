@@ -34,6 +34,13 @@ export function createApp() {
   // Raw-body webhook route MUST be mounted before express.json() (SECURITY-RULES.md Part C-3)
   app.use('/api/v1/webhooks', webhookRouter);
   app.use(express.json({ limit: '100kb' }));
+  // Most responses are private to one user, so browsers and proxies must not store them.
+  app.use('/api/v1', (_req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    next();
+  });
+  // Before the default limiter, because catalog routes have their own.
+  app.use('/api/v1', catalogRouter);
   app.use(defaultApiLimiter);
 
   app.get('/health', (_req, res) => {
@@ -44,14 +51,8 @@ export function createApp() {
     });
   });
 
-  // Most responses are private to one user, so browsers and proxies must not store them.
-  app.use('/api/v1', (_req, res, next) => {
-    res.set('Cache-Control', 'no-store');
-    next();
-  });
   app.use('/api/v1/auth', authRouter);
   app.use('/api/v1/me', meRouter);
-  app.use('/api/v1', catalogRouter);
   app.use('/api/v1', commerceRouter);
   app.use('/api/v1', learningRouter);
   app.use('/api/v1/admin', adminRouter);

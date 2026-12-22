@@ -65,7 +65,7 @@ export default function OrdersPage() {
         </div>
 
         {/* Desktop table */}
-        <Card className="hidden overflow-hidden p-0 md:block">
+        <Card flush className="hidden overflow-hidden md:block">
           <div className="overflow-x-auto">
             <table className="w-full border-collapse text-left text-sm">
               <thead>

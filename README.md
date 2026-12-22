@@ -18,8 +18,10 @@ The platform is still being built and is **not ready for real customers**.
 | Area | State |
 |---|---|
 | Registration, login, logout, email verification, passwords, profile, signed-in devices | Working from website to database |
+| Home, course and bundle pages, course search | Show the published courses in the database |
 | Learner and admin pages | Only open to the right signed-in user, but their content is still sample data |
-| Course, order, learning and admin APIs | Built, but not connected to the website pages yet |
+| Checkout page | Shows the real item and price, but the payment itself is a demo. Free courses cannot be joined yet |
+| Order, learning and admin APIs | Built, but not connected to the website pages yet |
 | Payment confirmation from Razorpay (webhook) | Built and tested |
 | Creating the order with Razorpay | Not built: order IDs are placeholders, so no payment can be taken |
 | Video playback, file uploads, certificate PDFs | Not built: video access tokens are placeholders |
@@ -82,6 +84,12 @@ npm run dev:web
 
 **6. Set the administrator's password.** Log in at http://localhost:3000/login with `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD`. You must replace the temporary password before the admin pages open.
 
+**7. Add sample courses (optional).** A new database has no courses, so the course pages start empty. This adds four made-up courses and two bundles. It refuses to run in staging or production.
+
+```sh
+npm run db:seed:sample
+```
+
 **Without Docker:** install PostgreSQL 16 or newer, then set `DATABASE_URL` and `TEST_DATABASE_URL` to match it. For email, set `SMTP_URL` to any mail server, or leave it empty to turn emails off.
 
 ## Everyday commands
@@ -94,6 +102,7 @@ npm run dev:web
 | `npm run lint:web` | Check website code style |
 | `npm run db:migrate -- --name what_changed` | After editing `schema.prisma`, create a migration. Commit the new folder |
 | `npm run db:deploy` | Apply existing migrations. Safe for production |
+| `npm run db:seed:sample` | Add made-up courses to a development database. Safe to run again |
 | `docker compose down` | Stop the database and mailbox. Data is kept |
 
 Run the tests and the type check before every commit.
@@ -166,6 +175,7 @@ Finish the items under [Current status](#current-status) first.
 
 ## Keep it running
 
+- **Course and price changes** appear on the public pages within about a minute, five at most. The price charged always comes from the database.
 - **Backups:** practise restoring one before launch and a few times a year.
 - **Payments needing attention:** a payment that does not match its order is not applied automatically. Look for `Razorpay webhook needs manual review` in the API logs, or rows with status `failed` in the `WebhookEvent` table.
 - **Updates:** run `npm audit` monthly, update, then run the tests.

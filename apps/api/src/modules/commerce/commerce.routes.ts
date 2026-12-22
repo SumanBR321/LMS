@@ -5,6 +5,7 @@ import { prisma } from '../../db/prisma.js';
 import { env } from '../../config/env.js';
 import { requireAuth, requireCsrf } from '../../middleware/auth.js';
 import { AppError } from '../../middleware/error.js';
+import { availableBundle } from '../catalog/catalog.routes.js';
 
 export const commerceRouter = Router();
 
@@ -61,7 +62,7 @@ commerceRouter.post('/orders', requireAuth, requireCsrf, async (req, res, next) 
       subtotalPaise = course.pricePaise;
     } else {
       const bundle = await prisma.bundle.findFirst({
-        where: { id: input.itemId, status: 'published' },
+        where: { id: input.itemId, ...availableBundle },
         select: { pricePaise: true },
       });
       if (!bundle) throw new AppError(404, 'BUNDLE_NOT_FOUND', 'Bundle not found');

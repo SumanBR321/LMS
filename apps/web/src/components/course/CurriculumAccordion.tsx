@@ -10,9 +10,10 @@ import {
   ClipboardList,
   Lock,
 } from 'lucide-react';
-import type { LessonItem, ModuleItem } from '@/lib/mock-catalog';
+import type { CatalogLesson, CatalogModule } from '@/lib/catalog';
+import { formatDuration, formatLessonLength, plural } from '@/lib/catalog-format';
 
-const lessonTypeIcon: Record<LessonItem['type'], React.ReactNode> = {
+const lessonTypeIcon: Record<CatalogLesson['type'], React.ReactNode> = {
   video: <PlayCircle className="h-5 w-5 text-[var(--slate-500)]" aria-hidden="true" />,
   document: <FileText className="h-5 w-5 text-[var(--slate-500)]" aria-hidden="true" />,
   text: <AlignLeft className="h-5 w-5 text-[var(--slate-500)]" aria-hidden="true" />,
@@ -20,7 +21,7 @@ const lessonTypeIcon: Record<LessonItem['type'], React.ReactNode> = {
   assignment: <ClipboardList className="h-5 w-5 text-[var(--slate-500)]" aria-hidden="true" />,
 };
 
-export function CurriculumAccordion({ modules }: { modules: ModuleItem[] }) {
+export function CurriculumAccordion({ modules }: { modules: CatalogModule[] }) {
   const [openIds, setOpenIds] = React.useState<string[]>(() =>
     modules.length > 0 ? [modules[0].id] : [],
   );
@@ -44,7 +45,12 @@ export function CurriculumAccordion({ modules }: { modules: ModuleItem[] }) {
               <div className="min-w-0">
                 <p className="text-base font-semibold text-[var(--text-heading)]">{mod.title}</p>
                 <p className="mt-0.5 text-xs text-[var(--text-muted)]">
-                  {mod.lessons.length} {mod.lessons.length === 1 ? 'lesson' : 'lessons'} · {mod.duration}
+                  {[
+                    plural(mod.lessons.length, 'lesson'),
+                    formatDuration(mod.lessons.reduce((sum, l) => sum + l.durationSec, 0)),
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
                 </p>
               </div>
               <ChevronDown
@@ -69,7 +75,7 @@ export function CurriculumAccordion({ modules }: { modules: ModuleItem[] }) {
                     </div>
                     <div className="flex shrink-0 items-center gap-3">
                       <span className="text-xs tabular-nums text-[var(--text-muted)]">
-                        {lesson.duration}
+                        {formatLessonLength(lesson.durationSec)}
                       </span>
                       {lesson.isFreePreview ? (
                         <span className="rounded-[var(--radius-sm)] bg-[var(--orange-50)] px-2 py-0.5 text-xs font-semibold text-[var(--orange-800)]">

@@ -204,3 +204,22 @@ export const ADMIN_AUDIT_LOGS = [
     ip: '103.21.44.12',
   },
 ];
+
+export const ADMIN_BUNDLES = [
+  {
+    slug: 'security-and-engineering-track',
+    title: 'Security & Full-Stack Career Track',
+    summary:
+      'Combine offensive/defensive cybersecurity skills with modern TypeScript patterns for application security engineers.',
+    courseSlugs: ['cybersecurity-ethical-hacking', 'modern-javascript-patterns'],
+    pricePaise: 449900,
+  },
+  {
+    slug: 'ai-and-analytics-bundle',
+    title: 'AI & Data Analytics Complete Bundle',
+    summary:
+      'Go from SQL and Power BI reporting to building and evaluating supervised machine learning models.',
+    courseSlugs: ['ai-ml-fundamentals', 'data-analyst-power-bi'],
+    pricePaise: 599900,
+  },
+];

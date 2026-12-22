@@ -3,14 +3,16 @@ import * as React from 'react';
 export interface CardProps extends React.HTMLAttributes<HTMLDivElement> {
   compact?: boolean;
   interactive?: boolean;
+  /** No padding, for content that reaches the card's edges, such as tables and images. */
+  flush?: boolean;
 }
 
-export function Card({ compact = false, interactive = false, className = '', children, ...props }: CardProps) {
+export function Card({ compact = false, interactive = false, flush = false, className = '', children, ...props }: CardProps) {
   return (
     <div
       className={[
         'rounded-[var(--radius-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)]',
-        compact ? 'p-5' : 'p-6',
+        flush ? '' : compact ? 'p-5' : 'p-6',
         interactive ? 'transition-shadow duration-120 hover:border-[var(--border-default)] hover:shadow-[var(--shadow-sm)]' : '',
         className,
       ].join(' ')}

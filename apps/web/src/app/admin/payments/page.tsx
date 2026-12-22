@@ -66,7 +66,7 @@ export default function AdminPaymentsPage() {
         </div>
 
         {tab === 'payments' ? (
-          <Card className="overflow-hidden p-0">
+          <Card flush className="overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full border-collapse text-left text-sm">
                 <thead>
@@ -135,7 +135,7 @@ export default function AdminPaymentsPage() {
             </div>
           </Card>
         ) : (
-          <Card className="overflow-hidden p-0">
+          <Card flush className="overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full border-collapse text-left text-sm">
                 <thead>

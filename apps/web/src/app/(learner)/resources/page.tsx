@@ -16,7 +16,7 @@ export default function ResourcesPage() {
           </p>
         </div>
 
-        <Card className="overflow-hidden p-0">
+        <Card flush className="overflow-hidden">
           <ul className="divide-y divide-[var(--border-subtle)]">
             {LEARNER_RESOURCES.map((res) => (
               <li key={res.id} className="flex flex-wrap items-center justify-between gap-4 px-5 py-4">

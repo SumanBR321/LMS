@@ -25,7 +25,7 @@ export default function AdminLibraryPage() {
           </Button>
         </div>
 
-        <Card className="overflow-hidden p-0">
+        <Card flush className="overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full border-collapse text-left text-sm">
               <thead>
