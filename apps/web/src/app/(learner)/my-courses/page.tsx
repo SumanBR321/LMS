@@ -1,24 +1,24 @@
 'use client';
 
 import * as React from 'react';
-import Link from 'next/link';
 import { DashboardShell } from '@/components/layout/DashboardShell';
+import { LoadState } from '@/components/learner/LoadState';
+import { MyCourseCard } from '@/components/learner/MyCourseCard';
+import { NoCourses } from '@/components/learner/NoCourses';
 import { LEARNER_NAV_ITEMS } from '@/lib/learner-nav';
-import { Card } from '@/components/ui/Card';
-import { Badge } from '@/components/ui/Badge';
-import { Button } from '@/components/ui/Button';
-import { ProgressBar } from '@/components/ui/ProgressBar';
-import { ENROLLED_COURSES } from '@/lib/mock-learner';
+import type { MyCourse } from '@/lib/learning-api';
+import { useApi } from '@/lib/use-api';
 
 type FilterTab = 'all' | 'in_progress' | 'completed';
 
 export default function MyCoursesPage() {
   const [filter, setFilter] = React.useState<FilterTab>('all');
 
-  const filtered = ENROLLED_COURSES.filter((c) => {
-    if (filter === 'all') return true;
-    return c.status === filter;
-  });
+  const { data, error, reload } = useApi<{ enrollments: MyCourse[] }>('/me/enrollments');
+
+  const filtered = (data?.enrollments ?? []).filter(
+    (e) => filter === 'all' || e.completed === (filter === 'completed'),
+  );
 
   return (
     <DashboardShell title="My Courses" navItems={LEARNER_NAV_ITEMS}>
@@ -61,41 +61,23 @@ export default function MyCoursesPage() {
           </div>
         </div>
 
-        <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-          {filtered.map((course) => (
-            <Card key={course.slug} compact className="flex flex-col justify-between">
-              <div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                    {course.category}
-                  </span>
-                  <Badge variant={course.status === 'completed' ? 'success' : 'brand'}>
-                    {course.status === 'completed' ? 'Completed' : 'In Progress'}
-                  </Badge>
-                </div>
-                <h3 className="mt-2 text-base font-semibold text-[var(--text-heading)]">
-                  {course.title}
-                </h3>
-                <p className="mt-1 text-xs text-[var(--text-secondary)]">{course.instructor}</p>
-                <div className="mt-4">
-                  <ProgressBar
-                    value={course.progressPct}
-                    compact
-                    label={`${course.completedLessons} / ${course.totalLessons} lessons`}
-                  />
-                </div>
-              </div>
-
-              <div className="mt-5 pt-2">
-                <Link href={`/learn/${course.slug}/lessons/${course.lastLessonId}`}>
-                  <Button variant="primary" size="md" className="w-full">
-                    {course.status === 'completed' ? 'Review Course' : 'Resume Lesson'}
-                  </Button>
-                </Link>
-              </div>
-            </Card>
-          ))}
-        </div>
+        {!data ? (
+          <LoadState error={error} onRetry={reload} />
+        ) : data.enrollments.length === 0 ? (
+          <NoCourses />
+        ) : filtered.length === 0 ? (
+          <p className="py-10 text-center text-sm text-[var(--text-secondary)]">
+            {filter === 'completed'
+              ? 'You have not completed a course yet.'
+              : 'You have no courses in progress.'}
+          </p>
+        ) : (
+          <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+            {filtered.map((item) => (
+              <MyCourseCard key={item.id} item={item} />
+            ))}
+          </div>
+        )}
       </div>
     </DashboardShell>
   );

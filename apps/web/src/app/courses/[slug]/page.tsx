@@ -17,7 +17,7 @@ import {
 import { PublicLayout } from '@/components/layout/PublicLayout';
 import { Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
-import { Button } from '@/components/ui/Button';
+import { CourseAction } from '@/components/course/CourseAction';
 import { CurriculumAccordion } from '@/components/course/CurriculumAccordion';
 import { DetailSkeleton } from '@/components/layout/DetailSkeleton';
 import { getCourse } from '@/lib/catalog';
@@ -249,12 +249,10 @@ async function CourseContent({ params }: PageProps) {
                   {discountPct > 0 && <Badge variant="success">{discountPct}% off</Badge>}
                 </div>
 
-                <div className="mt-5 space-y-3">
-                  <Link href={`/checkout/course/${course.slug}`} className="block">
-                    <Button variant="primary" size="lg" className="w-full">
-                      {course.pricePaise === 0 ? 'Enroll for free' : 'Buy now'}
-                    </Button>
-                  </Link>
+                <div className="mt-5">
+                  <CourseAction
+                    course={{ id: course.id, slug: course.slug, pricePaise: course.pricePaise }}
+                  />
                 </div>
 
                 <div className="mt-6 border-t border-[var(--border-subtle)] pt-5">

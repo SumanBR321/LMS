@@ -1,32 +1,20 @@
 import { Suspense } from 'react';
-import { notFound } from 'next/navigation';
-import { CoursePlayerClient } from '@/components/player/CoursePlayerClient';
-import { COURSE_PLAYER_LESSONS, ENROLLED_COURSES } from '@/lib/mock-learner';
+import { LessonView } from '@/components/player/LessonView';
 
-async function LessonPlayerLoader({
-  params,
-}: {
-  params: Promise<{ courseSlug: string; lessonId: string }>;
-}) {
-  const { courseSlug, lessonId } = await params;
-  const course = ENROLLED_COURSES.find((c) => c.slug === courseSlug);
-  if (!course) notFound();
-
-  const lessons =
-    COURSE_PLAYER_LESSONS[courseSlug] ??
-    COURSE_PLAYER_LESSONS['cybersecurity-ethical-hacking'];
-
-  return <CoursePlayerClient course={course} lessons={lessons} activeLessonId={lessonId} />;
+interface PageProps {
+  params: Promise<{ lessonId: string }>;
 }
 
-export default function LearnLessonPage({
-  params,
-}: {
-  params: Promise<{ courseSlug: string; lessonId: string }>;
-}) {
+async function LessonLoader({ params }: PageProps) {
+  const { lessonId } = await params;
+  // The key clears any leftover error when moving to another lesson.
+  return <LessonView key={lessonId} lessonId={lessonId} />;
+}
+
+export default function LearnLessonPage({ params }: PageProps) {
   return (
-    <Suspense fallback={<div className="min-h-screen bg-[var(--bg-canvas)] p-8" />}>
-      <LessonPlayerLoader params={params} />
+    <Suspense>
+      <LessonLoader params={params} />
     </Suspense>
   );
 }

@@ -19,9 +19,11 @@ The platform is still being built and is **not ready for real customers**.
 |---|---|
 | Registration, login, logout, email verification, passwords, profile, signed-in devices | Working from website to database |
 | Home, course and bundle pages, course search | Show the published courses in the database |
-| Learner and admin pages | Only open to the right signed-in user, but their content is still sample data |
-| Checkout page | Shows the real item and price, but the payment itself is a demo. Free courses cannot be joined yet |
-| Order, learning and admin APIs | Built, but not connected to the website pages yet |
+| Free courses, learner dashboard, My Courses, progress, live sessions, certificates list | Working from website to database |
+| Course player | Lessons, progress and completion work. Text lessons show their text; videos, documents, quizzes and assignments show "not available yet" |
+| Assignments, assessments, resources, orders and all admin pages | Only open to the right signed-in user, but their content is still sample data |
+| Checkout page | Shows the real item and price, but the payment itself is a demo |
+| Order and admin APIs | Built, but not connected to the website pages yet |
 | Payment confirmation from Razorpay (webhook) | Built and tested |
 | Creating the order with Razorpay | Not built: order IDs are placeholders, so no payment can be taken |
 | Video playback, file uploads, certificate PDFs | Not built: video access tokens are placeholders |
@@ -145,7 +147,7 @@ Anything starting with `NEXT_PUBLIC_` is visible to visitors, so never put a sec
 
 Rules to keep when changing the code:
 
-- **Only Razorpay's signed webhook unlocks a course.** The "payment successful" page in the browser never does, because a visitor could fake it.
+- **Only Razorpay's signed webhook unlocks a paid course.** The "payment successful" page in the browser never does, because a visitor could fake it. Free courses can be joined directly; the server checks that the price really is zero.
 - **The server decides every price.** Money is stored in whole paise, never decimals.
 - **Login tokens stay in HttpOnly cookies**, never in browser storage.
 - **Every admin change is written to the audit log.**

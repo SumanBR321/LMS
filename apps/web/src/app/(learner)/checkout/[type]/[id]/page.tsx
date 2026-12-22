@@ -1,5 +1,5 @@
 import { Suspense } from 'react';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import { CheckoutLayout } from '@/components/layout/CheckoutLayout';
 import { CheckoutClient } from '@/components/checkout/CheckoutClient';
 import { getBundle, getCourse } from '@/lib/catalog';
@@ -14,6 +14,8 @@ async function CheckoutLoader({
   if (type === 'course') {
     const course = await getCourse(id);
     if (!course) notFound();
+    // Free courses are joined from their own page; there is nothing to pay.
+    if (course.pricePaise === 0) redirect(`/courses/${course.slug}`);
     return (
       <CheckoutClient
         item={{

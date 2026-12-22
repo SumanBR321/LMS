@@ -6,6 +6,7 @@ import { env } from '../../config/env.js';
 import { requireAuth, requireCsrf } from '../../middleware/auth.js';
 import { AppError } from '../../middleware/error.js';
 import { availableBundle } from '../catalog/catalog.routes.js';
+import { hasAccess } from '../learning/enrollment.service.js';
 
 export const commerceRouter = Router();
 
@@ -59,6 +60,12 @@ commerceRouter.post('/orders', requireAuth, requireCsrf, async (req, res, next) 
         select: { pricePaise: true },
       });
       if (!course) throw new AppError(404, 'COURSE_NOT_FOUND', 'Course not found');
+      const owned = await prisma.enrollment.findUnique({
+        where: { userId_courseId: { userId, courseId: input.itemId } },
+      });
+      if (hasAccess(owned)) {
+        throw new AppError(409, 'ALREADY_ENROLLED', 'You already have this course');
+      }
       subtotalPaise = course.pricePaise;
     } else {
       const bundle = await prisma.bundle.findFirst({

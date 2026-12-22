@@ -260,6 +260,16 @@ describe('Orders', () => {
     expect(res.body.error.code).toBe('EMAIL_NOT_VERIFIED');
   });
 
+  it('refuses to sell a course the learner already has', async () => {
+    const user = await createUser();
+    const course = await createCourse();
+    const buy = () => post(cookiesFor(user), '/orders', { itemType: 'course', itemId: course.id });
+    const { id } = await prisma.enrollment.create({ data: { userId: user.id, courseId: course.id } });
+    expect((await buy()).body.error.code).toBe('ALREADY_ENROLLED');
+    await prisma.enrollment.update({ where: { id }, data: { expiresAt: new Date(0) } });
+    expect((await buy()).status).toBe(201);
+  });
+
   it('refuses a client-supplied price and a zero total', async () => {
     const cookie = cookiesFor(await createUser());
     const course = await createCourse();
@@ -542,6 +552,152 @@ describe('Own profile and sessions', () => {
       role: 'learner',
       email: user.email,
     });
+  });
+});
+
+describe('Learning', () => {
+  const as = (user: { id: string; role: UserRole }) => {
+    const send = (method: 'get' | 'post', path: string) =>
+      request(app)[method](`/api/v1${path}`)
+        .set('Cookie', cookiesFor(user))
+        .set('X-CSRF-Token', CSRF);
+    return { get: (path: string) => send('get', path), post: (path: string) => send('post', path) };
+  };
+  const createFreeCourse = (data: Partial<{ accessDays: number; status: 'draft' }> = {}) =>
+    prisma.course.create({
+      data: { slug: crypto.randomUUID(), title: 'Free', pricePaise: 0n, status: 'published', ...data },
+    });
+  const enroll = (userId: string, courseId: string, data = {}) =>
+    prisma.enrollment.create({ data: { userId, courseId, ...data } });
+
+  it('requires a session and a CSRF token', async () => {
+    const { id } = await createFreeCourse();
+    for (const path of ['/me/enrollments', '/me/dashboard', '/me/live-sessions']) {
+      expect((await request(app).get(`/api/v1${path}`)).status).toBe(401);
+    }
+    expect((await request(app).post(`/api/v1/courses/${id}/enroll`)).status).toBe(401);
+    const noCsrf = await request(app)
+      .post(`/api/v1/courses/${id}/enroll`)
+      .set('Cookie', cookiesFor(await createUser()));
+    expect(noCsrf.status).toBe(403);
+    expect(await prisma.enrollment.count()).toBe(0);
+  });
+
+  it('joins a free course once, even when clicked twice', async () => {
+    const user = await createUser();
+    const course = await createFreeCourse({ accessDays: 10 });
+    const join = () => as(user).post(`/courses/${course.id}/enroll`);
+    const results = await Promise.all([join(), join()]);
+    expect(results.map((r) => r.status)).toEqual([204, 204]);
+    const [enrollment, ...others] = await prisma.enrollment.findMany();
+    expect(others).toHaveLength(0);
+    expect(enrollment).toMatchObject({ userId: user.id, source: 'free', status: 'active' });
+    const days = (enrollment!.expiresAt!.getTime() - Date.now()) / 86_400_000;
+    expect(days).toBeCloseTo(10, 1);
+  });
+
+  it('never gives away paid, unpublished or unknown courses', async () => {
+    const learner = as(await createUser());
+    const paid = await createCourse();
+    const draft = await createFreeCourse({ status: 'draft' });
+    expect((await learner.post(`/courses/${paid.id}/enroll`)).body.error.code).toBe('PAYMENT_REQUIRED');
+    expect((await learner.post(`/courses/${draft.id}/enroll`)).status).toBe(404);
+    expect((await learner.post(`/courses/${crypto.randomUUID()}/enroll`)).status).toBe(404);
+    expect((await learner.post('/courses/not-an-id/enroll')).status).toBe(400);
+    expect(await prisma.enrollment.count()).toBe(0);
+  });
+
+  it('requires a verified email to join', async () => {
+    const course = await createFreeCourse();
+    const res = await as(await createUser({ emailVerifiedAt: null })).post(`/courses/${course.id}/enroll`);
+    expect(res.body.error.code).toBe('EMAIL_NOT_VERIFIED');
+  });
+
+  it('does not restore removed access, but renews expired access', async () => {
+    const user = await createUser();
+    const course = await createFreeCourse();
+    const { id } = await enroll(user.id, course.id, { status: 'revoked' });
+    const join = () => as(user).post(`/courses/${course.id}/enroll`);
+    expect((await join()).body.error.code).toBe('ENROLLMENT_BLOCKED');
+
+    await prisma.enrollment.update({ where: { id }, data: { status: 'active', expiresAt: new Date(0) } });
+    expect((await as(user).get(`/courses/${course.slug}/learn`)).status).toBe(403);
+    expect((await join()).status).toBe(204);
+    expect((await as(user).get(`/courses/${course.slug}/learn`)).status).toBe(200);
+  });
+
+  it('counts required lessons and finishes the course with the last one', async () => {
+    const user = await createUser();
+    const course = await createCourse();
+    const first = await createLesson(course.id);
+    const add = (title: string, position: number, isRequired = true) =>
+      prisma.lesson.create({ data: { moduleId: first.moduleId, title, position, isRequired } });
+    const second = await add('Second', 2);
+    await add('Extra', 3, false);
+    await enroll(user.id, course.id);
+    const learner = as(user);
+
+    const { body } = await learner.post(`/lessons/${first.id}/complete`);
+    expect(body.progress).toMatchObject({ completedLessons: 1, totalLessons: 2, progressPct: 50 });
+    expect(body.progress.resumeLesson.id).toBe(second.id);
+    expect((await prisma.enrollment.findFirstOrThrow()).status).toBe('active');
+
+    await learner.post(`/lessons/${second.id}/complete`);
+    const [mine] = (await learner.get('/me/enrollments')).body.enrollments;
+    expect(mine).toMatchObject({ completed: true, canLearn: true, progressPct: 100 });
+    expect((await prisma.enrollment.findFirstOrThrow()).completedAt).not.toBeNull();
+    expect((await learner.get('/me/dashboard')).body.stats).toEqual({
+      enrolled: 1,
+      completed: 1,
+      progressPct: 100,
+      pendingAssignments: 0,
+    });
+  });
+
+  it('opens the course player to enrolled learners only, with their own progress', async () => {
+    const [owner, other, stranger] = [await createUser(), await createUser(), await createUser()];
+    const course = await createCourse();
+    const lesson = await createLesson(course.id);
+    await enroll(owner.id, course.id);
+    await enroll(other.id, course.id);
+    await as(owner).post(`/lessons/${lesson.id}/complete`);
+
+    const completed = async (user: typeof owner) =>
+      (await as(user).get(`/courses/${course.slug}/learn`)).body.course.modules[0].lessons[0].completed;
+    expect(await completed(owner)).toBe(true);
+    expect(await completed(other)).toBe(false);
+    expect((await as(stranger).get(`/courses/${course.slug}/learn`)).status).toBe(403);
+    expect((await as(stranger).post(`/lessons/${lesson.id}/complete`)).status).toBe(403);
+    expect((await as(stranger).get('/me/enrollments')).body.enrollments).toEqual([]);
+
+    await prisma.course.update({ where: { id: course.id }, data: { status: 'archived' } });
+    expect((await as(owner).post(`/lessons/${lesson.id}/complete`)).status).toBe(404);
+    expect((await as(owner).get('/me/enrollments')).body.enrollments[0].canLearn).toBe(false);
+  });
+
+  it('shares meeting links only with enrolled learners, until the session ends', async () => {
+    const [owner, stranger] = [await createUser(), await createUser()];
+    const course = await createCourse();
+    await enroll(owner.id, course.id);
+    const addSession = (title: string, minutesFromNow: number) =>
+      prisma.liveSession.create({
+        data: {
+          courseId: course.id,
+          title,
+          joinUrl: 'https://meet.example.test/x',
+          startsAt: new Date(Date.now() + minutesFromNow * 60_000),
+        },
+      });
+    await addSession('Later', 600);
+    await addSession('Now', -10);
+    await addSession('Over', -90);
+
+    const { sessions } = (await as(owner).get('/me/live-sessions')).body;
+    expect(sessions.map((s: { title: string; isLive: boolean }) => [s.title, s.isLive])).toEqual([
+      ['Now', true],
+      ['Later', false],
+    ]);
+    expect((await as(stranger).get('/me/live-sessions')).body.sessions).toEqual([]);
   });
 });
 

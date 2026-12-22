@@ -29,3 +29,9 @@ export const formatMonth = (iso: string) =>
     month: 'long',
     year: 'numeric',
   }).format(new Date(iso));
+
+/** A day in India, such as "5 Jan 2027". */
+export const formatDate = (iso: string) =>
+  new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium' }).format(
+    new Date(iso),
+  );
