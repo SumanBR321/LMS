@@ -9,6 +9,9 @@ import { requestIdMiddleware } from './middleware/requestId.js';
 import { defaultApiLimiter } from './middleware/rateLimit.js';
 import { errorHandler, notFoundHandler } from './middleware/error.js';
 import { authRouter } from './modules/auth/auth.routes.js';
+import { catalogRouter } from './modules/catalog/catalog.routes.js';
+import { commerceRouter } from './modules/commerce/commerce.routes.js';
+import { webhookRouter } from './modules/commerce/webhook.routes.js';
 
 export function createApp() {
   const app = express();
@@ -24,6 +27,8 @@ export function createApp() {
   );
   app.use(pinoHttp({ logger }));
   app.use(cookieParser());
+  // Raw-body webhook route MUST be mounted before express.json() (SECURITY-RULES.md Part C-3)
+  app.use('/api/v1/webhooks', webhookRouter);
   app.use(express.json({ limit: '100kb' }));
   app.use(defaultApiLimiter);
 
@@ -36,6 +41,8 @@ export function createApp() {
   });
 
   app.use('/api/v1/auth', authRouter);
+  app.use('/api/v1', catalogRouter);
+  app.use('/api/v1', commerceRouter);
 
   app.use(notFoundHandler);
   app.use(errorHandler);
