@@ -14,8 +14,6 @@ export default function AdminSettingsPage() {
     <DashboardShell
       title="Platform Settings"
       navItems={ADMIN_NAV_ITEMS}
-      userName="Platform Admin"
-      userRole="admin"
     >
       <div className="max-w-[600px] space-y-6">
         <div>

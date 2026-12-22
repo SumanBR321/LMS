@@ -14,6 +14,7 @@ import {
   ChevronLeft,
   ChevronRight,
 } from 'lucide-react';
+import { useSession } from '@/components/auth/SessionProvider';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { ProgressBar } from '@/components/ui/ProgressBar';
@@ -28,6 +29,7 @@ export function CoursePlayerClient({
   lessons: PlayerLesson[];
   activeLessonId: string;
 }) {
+  const { user } = useSession();
   const [completedIds, setCompletedIds] = React.useState<string[]>(() =>
     lessons.filter((l) => l.completed).map((l) => l.id),
   );
@@ -89,7 +91,7 @@ export function CoursePlayerClient({
               aria-hidden="true"
               className="pointer-events-none absolute top-4 right-5 select-none font-mono text-xs text-white/25"
             >
-              learner@example.com · ID:USR-4092
+              {user?.email} · ID:{user?.id.slice(0, 8)}
             </div>
 
             <div className="flex h-full flex-col items-center justify-center px-6 text-center">

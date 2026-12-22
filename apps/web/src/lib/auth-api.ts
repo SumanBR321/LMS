@@ -18,6 +18,61 @@ export const verifyEmail = (token: string) => post('/auth/verify-email', { token
 export const resetPassword = (token: string, password: string) =>
   post('/auth/reset-password', { token, password });
 
+export interface SessionUser {
+  id: string;
+  email: string;
+  phone: string | null;
+  fullName: string;
+  role: 'learner' | 'admin' | 'instructor' | 'finance';
+  status: 'pending' | 'active' | 'suspended';
+  emailVerifiedAt: string | null;
+  mustChangePassword: boolean;
+}
+
+export interface DeviceSession {
+  id: string;
+  userAgent: string | null;
+  ip: string | null;
+  lastActiveAt: string;
+  current: boolean;
+}
+
+type LoginUser = Pick<SessionUser, 'role' | 'mustChangePassword'>;
+
+export const logIn = (email: string, password: string) =>
+  apiClient<{ user: LoginUser }>('/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({ email, password }),
+    skipAuthRefresh: true,
+  }).then((res) => res.user);
+
+export const logOut = () => apiClient<void>('/auth/logout', { method: 'POST' });
+
+export const fetchCurrentUser = () =>
+  apiClient<{ user: SessionUser }>('/auth/me').then((res) => res.user);
+
+export const changePassword = (currentPassword: string, newPassword: string) =>
+  apiClient<{ message: string }>('/auth/change-password', {
+    method: 'POST',
+    body: JSON.stringify({ currentPassword, newPassword }),
+  });
+
+export const updateProfile = (input: { fullName: string; phone: string }) =>
+  apiClient<{ user: Pick<SessionUser, 'fullName' | 'phone'> }>('/me/profile', {
+    method: 'PUT',
+    body: JSON.stringify(input),
+  }).then((res) => res.user);
+
+export const fetchSessions = () =>
+  apiClient<{ sessions: DeviceSession[] }>('/me/sessions').then((res) => res.sessions);
+export const revokeSession = (id: string) =>
+  apiClient<void>(`/me/sessions/${id}`, { method: 'DELETE' });
+export const revokeOtherSessions = () => apiClient<void>('/me/sessions', { method: 'DELETE' });
+
+/** Where a user lands after login when no particular page was requested. */
+export const homePathFor = (user: Pick<SessionUser, 'role'>) =>
+  user.role === 'admin' ? '/admin' : '/dashboard';
+
 export const isInvalidLink = (err: unknown) =>
   err instanceof ApiError && (err.code === 'INVALID_TOKEN' || err.code === 'VALIDATION_ERROR');
 

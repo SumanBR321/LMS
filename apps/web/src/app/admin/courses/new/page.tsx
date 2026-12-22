@@ -7,8 +7,6 @@ export default function AdminNewCoursePage() {
     <DashboardShell
       title="New Course"
       navItems={ADMIN_NAV_ITEMS}
-      userName="Platform Admin"
-      userRole="admin"
     >
       <CourseEditorClient isNew />
     </DashboardShell>

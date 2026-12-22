@@ -108,7 +108,6 @@ export function CoursePerformanceDonut({
   const radius = 56;
   const circumference = 2 * Math.PI * radius;
 
-  let cumulativePct = 0;
 
   return (
     <Card>
@@ -146,10 +145,10 @@ export function CoursePerformanceDonut({
         <div className="mt-5 flex flex-col items-center gap-6 sm:flex-row">
           <div className="relative h-36 w-36 shrink-0">
             <svg viewBox="0 0 140 140" className="h-full w-full -rotate-90" role="img" aria-label="Course performance donut chart">
-              {data.map((seg) => {
+              {data.map((seg, i) => {
+                const startPct = data.slice(0, i).reduce((sum, prev) => sum + prev.sharePct, 0);
                 const segLength = (seg.sharePct / 100) * circumference;
-                const dashOffset = -((cumulativePct / 100) * circumference);
-                cumulativePct += seg.sharePct;
+                const dashOffset = -((startPct / 100) * circumference);
                 return (
                   <circle
                     key={seg.name}
@@ -173,10 +172,10 @@ export function CoursePerformanceDonut({
             </div>
           </div>
 
-          <ul className="w-full space-y-2 text-xs">
+          <ul className="w-full min-w-0 space-y-2 text-xs">
             {data.map((seg) => (
               <li key={seg.name} className="flex items-center justify-between gap-3">
-                <span className="flex items-center gap-2 text-[var(--text-body)]">
+                <span className="flex min-w-0 items-center gap-2 text-[var(--text-body)]">
                   <span
                     className="h-2.5 w-2.5 shrink-0 rounded-full"
                     style={{ backgroundColor: seg.color }}

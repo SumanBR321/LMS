@@ -351,6 +351,73 @@ describe('Sessions and roles', () => {
   });
 });
 
+describe('Own profile and sessions', () => {
+  /** Signs in through the API so the cookies and session rows are the real ones. */
+  async function signIn(user: { email: string }, device: string) {
+    const res = await request(app)
+      .post('/api/v1/auth/login')
+      .set('User-Agent', device)
+      .send({ email: user.email, password: 'a-good-password' });
+    const cookies = (res.get('Set-Cookie') ?? []).map((c) => c.split(';')[0]!);
+    const csrf = cookies.find((c) => c.startsWith('csrf_token='))!.split('=')[1]!;
+    return (method: 'get' | 'put' | 'delete' | 'post', path: string) =>
+      request(app)[method](`/api/v1${path}`)
+        .set('Cookie', cookies.join('; '))
+        .set('X-CSRF-Token', csrf);
+  }
+  const createLoginUser = async () =>
+    createUser({ passwordHash: await hashPassword('a-good-password') });
+  const devices = (res: { body: { sessions: { userAgent: string; current: boolean }[] } }) =>
+    res.body.sessions.map((s) => [s.userAgent, s.current]);
+
+  it('requires a session', async () => {
+    expect((await request(app).get('/api/v1/me/sessions')).status).toBe(401);
+    expect((await request(app).put('/api/v1/me/profile').send({})).status).toBe(401);
+  });
+
+  it('lists devices and signs out only the others', async () => {
+    const user = await createLoginUser();
+    const laptop = await signIn(user, 'laptop');
+    const phone = await signIn(user, 'phone');
+    const list = await laptop('get', '/me/sessions');
+    expect(list.get('Cache-Control')).toBe('no-store');
+    expect(devices(list)).toEqual([
+      ['phone', false],
+      ['laptop', true],
+    ]);
+
+    expect((await laptop('delete', '/me/sessions')).status).toBe(204);
+    expect(devices(await laptop('get', '/me/sessions'))).toEqual([['laptop', true]]);
+    expect((await phone('post', '/auth/refresh')).status).toBe(401);
+    expect((await laptop('post', '/auth/refresh')).status).toBe(200);
+  });
+
+  it("cannot see or end another user's session", async () => {
+    const owner = await signIn(await createLoginUser(), 'owner');
+    const other = await signIn(await createLoginUser(), 'other');
+    const [target] = (await owner('get', '/me/sessions')).body.sessions;
+
+    expect(devices(await other('get', '/me/sessions'))).toEqual([['other', true]]);
+    expect((await other('delete', `/me/sessions/${target.id}`)).status).toBe(404);
+    expect((await other('delete', '/me/sessions/not-an-id')).status).toBe(400);
+    expect((await owner('delete', `/me/sessions/${target.id}`)).status).toBe(204);
+    expect((await owner('post', '/auth/refresh')).status).toBe(401);
+  });
+
+  it('updates only the name and phone', async () => {
+    const user = await createLoginUser();
+    const as = await signIn(user, 'laptop');
+    const profile = { fullName: 'New Name', phone: '9123456780' };
+    expect((await as('put', '/me/profile').send({ ...profile, role: 'admin' })).status).toBe(400);
+    expect((await as('put', '/me/profile').send(profile)).status).toBe(200);
+    expect(await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).toMatchObject({
+      ...profile,
+      role: 'learner',
+      email: user.email,
+    });
+  });
+});
+
 describe('Lesson access', () => {
   const playback = (cookie: string, lessonId: string) =>
     request(app)

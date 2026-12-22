@@ -4,6 +4,7 @@ import * as React from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Check, Lock, Tag, X } from 'lucide-react';
+import { useSession } from '@/components/auth/SessionProvider';
 import { Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -19,6 +20,7 @@ export interface CheckoutItemProps {
 
 export function CheckoutClient({ item }: { item: CheckoutItemProps }) {
   const router = useRouter();
+  const { user } = useSession();
   const [couponInput, setCouponInput] = React.useState('');
   const [appliedCoupon, setAppliedCoupon] = React.useState<{
     code: string;
@@ -104,16 +106,16 @@ export function CheckoutClient({ item }: { item: CheckoutItemProps }) {
           <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-3">
             <div>
               <dt className="text-xs text-[var(--text-muted)]">Name</dt>
-              <dd className="mt-0.5 font-medium text-[var(--text-heading)]">Jeethendra Reddy</dd>
+              <dd className="mt-0.5 font-medium text-[var(--text-heading)]">{user?.fullName}</dd>
             </div>
             <div>
               <dt className="text-xs text-[var(--text-muted)]">Email</dt>
-              <dd className="mt-0.5 font-medium text-[var(--text-heading)]">learner@example.com</dd>
+              <dd className="mt-0.5 font-medium break-words text-[var(--text-heading)]">{user?.email}</dd>
             </div>
             <div>
               <dt className="text-xs text-[var(--text-muted)]">Mobile</dt>
               <dd className="mt-0.5 font-medium tabular-nums text-[var(--text-heading)]">
-                +91 98765 43210
+                {user?.phone ? `+91 ${user.phone}` : 'Not added'}
               </dd>
             </div>
           </dl>

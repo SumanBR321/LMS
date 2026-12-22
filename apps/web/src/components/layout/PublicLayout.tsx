@@ -6,6 +6,8 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Menu, X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { useSession } from '@/components/auth/SessionProvider';
+import { homePathFor } from '@/lib/auth-api';
 
 const navLinks = [
   { href: '/', label: 'Home' },
@@ -41,6 +43,7 @@ function DesktopNavLinks() {
 }
 
 export function PublicLayout({ children }: { children: React.ReactNode }) {
+  const { user } = useSession();
   const [mobileOpen, setMobileOpen] = React.useState(false);
 
   return (
@@ -70,16 +73,26 @@ export function PublicLayout({ children }: { children: React.ReactNode }) {
           </Suspense>
 
           <div className="hidden items-center gap-3 lg:flex">
-            <Link href="/login">
-              <Button variant="ghost" size="md">
-                Log in
-              </Button>
-            </Link>
-            <Link href="/register">
-              <Button variant="primary" size="md">
-                Register
-              </Button>
-            </Link>
+            {user ? (
+              <Link href={homePathFor(user)}>
+                <Button variant="primary" size="md">
+                  Go to dashboard
+                </Button>
+              </Link>
+            ) : (
+              <>
+                <Link href="/login">
+                  <Button variant="ghost" size="md">
+                    Log in
+                  </Button>
+                </Link>
+                <Link href="/register">
+                  <Button variant="primary" size="md">
+                    Register
+                  </Button>
+                </Link>
+              </>
+            )}
           </div>
 
           <button
@@ -106,16 +119,26 @@ export function PublicLayout({ children }: { children: React.ReactNode }) {
                 </Link>
               ))}
               <div className="mt-2 flex flex-col gap-2 border-t border-[var(--border-subtle)] pt-3">
-                <Link href="/login" onClick={() => setMobileOpen(false)}>
-                  <Button variant="secondary" size="md" className="w-full">
-                    Log in
-                  </Button>
-                </Link>
-                <Link href="/register" onClick={() => setMobileOpen(false)}>
-                  <Button variant="primary" size="md" className="w-full">
-                    Register
-                  </Button>
-                </Link>
+                {user ? (
+                  <Link href={homePathFor(user)} onClick={() => setMobileOpen(false)}>
+                    <Button variant="primary" size="md" className="w-full">
+                      Go to dashboard
+                    </Button>
+                  </Link>
+                ) : (
+                  <>
+                    <Link href="/login" onClick={() => setMobileOpen(false)}>
+                      <Button variant="secondary" size="md" className="w-full">
+                        Log in
+                      </Button>
+                    </Link>
+                    <Link href="/register" onClick={() => setMobileOpen(false)}>
+                      <Button variant="primary" size="md" className="w-full">
+                        Register
+                      </Button>
+                    </Link>
+                  </>
+                )}
               </div>
             </nav>
           </div>

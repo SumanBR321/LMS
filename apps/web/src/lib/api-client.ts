@@ -31,20 +31,31 @@ function getCookieValue(name: string): string | undefined {
   return match ? decodeURIComponent(match.split('=')[1]) : undefined;
 }
 
+/** The refresh token itself is HttpOnly; this readable cookie lives exactly as long as it does. */
+export function hasSessionCookie(): boolean {
+  return getCookieValue('csrf_token') !== undefined;
+}
+
 let refreshPromise: Promise<boolean> | null = null;
 
-async function refreshSession(): Promise<boolean> {
-  if (!refreshPromise) {
-    refreshPromise = fetch(`${API_BASE}/auth/refresh`, {
-      method: 'POST',
-      credentials: 'include',
-    })
-      .then((res) => res.ok)
-      .catch(() => false)
-      .finally(() => {
-        refreshPromise = null;
-      });
-  }
+async function requestRefresh(): Promise<boolean> {
+  const before = getCookieValue('csrf_token');
+  const refresh = async () => {
+    // Each refresh replaces this cookie. If it changed while waiting, another tab already refreshed.
+    if (getCookieValue('csrf_token') !== before) return true;
+    const res = await fetch(`${API_BASE}/auth/refresh`, { method: 'POST', credentials: 'include' });
+    return res.ok;
+  };
+  // One tab at a time: the API treats a second use of the same refresh token as theft and signs out.
+  return navigator.locks ? navigator.locks.request('jaskron-session-refresh', refresh) : refresh();
+}
+
+function refreshSession(): Promise<boolean> {
+  refreshPromise ??= requestRefresh()
+    .catch(() => false)
+    .finally(() => {
+      refreshPromise = null;
+    });
   return refreshPromise;
 }
 

@@ -23,8 +23,6 @@ export default function AdminPaymentsPage() {
     <DashboardShell
       title="Payments"
       navItems={ADMIN_NAV_ITEMS}
-      userName="Platform Admin"
-      userRole="admin"
     >
       <div className="space-y-6">
         <div>

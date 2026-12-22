@@ -36,8 +36,6 @@ export default function AdminNotificationsPage() {
     <DashboardShell
       title="Announcements"
       navItems={ADMIN_NAV_ITEMS}
-      userName="Platform Admin"
-      userRole="admin"
     >
       <div className="grid gap-6 lg:grid-cols-12">
         <Card className="lg:col-span-7">

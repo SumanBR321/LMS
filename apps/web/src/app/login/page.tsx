@@ -3,43 +3,39 @@
 import * as React from 'react';
 import { Suspense } from 'react';
 import Link from 'next/link';
-import { useRouter, useSearchParams } from 'next/navigation';
-import { AlertCircle } from 'lucide-react';
+import { useSearchParams } from 'next/navigation';
 import { AuthLayout } from '@/components/layout/AuthLayout';
 import { Input } from '@/components/ui/Input';
 import { PasswordInput } from '@/components/ui/PasswordInput';
 import { Button } from '@/components/ui/Button';
-
-/** Allow internal relative paths only (prevents open-redirect vulnerabilities). */
-function getSafeRedirect(nextParam: string | null): string {
-  if (!nextParam) return '/dashboard';
-  if (nextParam.startsWith('/') && !nextParam.startsWith('//') && !nextParam.includes('\\')) {
-    return nextParam;
-  }
-  return '/dashboard';
-}
+import { FormAlert } from '@/components/auth/FormAlert';
+import { authErrorMessage, homePathFor, logIn } from '@/lib/auth-api';
+import { safeInternalPath } from '@/lib/safe-redirect';
 
 function LoginForm() {
-  const router = useRouter();
   const searchParams = useSearchParams();
-  const [identifier, setIdentifier] = React.useState('');
+  const [email, setEmail] = React.useState('');
   const [password, setPassword] = React.useState('');
   const [error, setError] = React.useState<string | null>(null);
   const [submitting, setSubmitting] = React.useState(false);
 
-  const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setError(null);
 
-    if (!identifier.trim() || !password) {
-      setError('Please enter your email or mobile number and password.');
-      return;
-    }
-
     setSubmitting(true);
-    // Mock navigation until backend auth API is wired in Phase 1 Backend (§5.1)
-    const target = getSafeRedirect(searchParams.get('next'));
-    router.push(target);
+    try {
+      const user = await logIn(email.trim(), password);
+      // A full page load drops redirects the router cached while signed out.
+      window.location.replace(
+        user.mustChangePassword
+          ? '/change-password'
+          : (safeInternalPath(searchParams.get('next')) ?? homePathFor(user)),
+      );
+    } catch (err) {
+      setError(authErrorMessage(err));
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -49,24 +45,17 @@ function LoginForm() {
         Welcome back. Enter your credentials to continue learning.
       </p>
 
-      {error && (
-        <div
-          role="alert"
-          className="mt-5 flex items-start gap-2.5 rounded-[var(--radius-md)] border border-[#FECACA] bg-[#FFF1F2] p-3 text-sm text-[#7F1D1D]"
-        >
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#DC2626]" aria-hidden="true" />
-          <span>{error}</span>
-        </div>
-      )}
+      {error && <FormAlert message={error} />}
 
       <form onSubmit={handleSubmit} className="mt-6 space-y-5">
         <Input
-          label="Email or mobile number"
-          name="identifier"
+          label="Email address"
+          name="email"
+          type="email"
           autoComplete="username"
           required
-          value={identifier}
-          onChange={(e) => setIdentifier(e.target.value)}
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
           placeholder="you@example.com"
         />
 

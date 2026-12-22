@@ -33,8 +33,6 @@ export default function AdminStudentsPage() {
     <DashboardShell
       title="Students"
       navItems={ADMIN_NAV_ITEMS}
-      userName="Platform Admin"
-      userRole="admin"
     >
       <div className="space-y-6">
         <div>

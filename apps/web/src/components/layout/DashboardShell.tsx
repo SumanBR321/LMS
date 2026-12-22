@@ -5,6 +5,7 @@ import { Suspense } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Bell, LogOut, Menu, X } from 'lucide-react';
+import { useSession } from '@/components/auth/SessionProvider';
 
 export interface NavItem {
   href: string;
@@ -16,8 +17,6 @@ export interface NavItem {
 export interface DashboardShellProps {
   title: string;
   navItems: NavItem[];
-  userName?: string;
-  userRole?: string;
   children: React.ReactNode;
 }
 
@@ -65,11 +64,23 @@ function SidebarNav({
 export function DashboardShell({
   title,
   navItems,
-  userName = 'Learner',
-  userRole = 'learner',
   children,
 }: DashboardShellProps) {
+  const { user, signOut } = useSession();
   const [drawerOpen, setDrawerOpen] = React.useState(false);
+  const [signingOut, setSigningOut] = React.useState(false);
+  const [signOutFailed, setSignOutFailed] = React.useState(false);
+
+  const handleSignOut = async () => {
+    setSigningOut(true);
+    setSignOutFailed(false);
+    try {
+      await signOut();
+    } catch {
+      setSignOutFailed(true);
+      setSigningOut(false);
+    }
+  };
 
   const sidebarContent = (
     <div className="flex h-full flex-col bg-[var(--bg-inverse)] text-[var(--slate-300)]">
@@ -94,24 +105,31 @@ export function DashboardShell({
       <div className="border-t border-[var(--border-inverse)] p-4">
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0">
-            <p className="truncate text-sm font-semibold text-[var(--white)]">{userName}</p>
-            <p className="truncate text-xs capitalize text-[var(--slate-400)]">{userRole}</p>
+            <p className="truncate text-sm font-semibold text-[var(--white)]">{user?.fullName}</p>
+            <p className="truncate text-xs capitalize text-[var(--slate-400)]">{user?.role}</p>
           </div>
           <button
             type="button"
             aria-label="Log out"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-[var(--radius-md)] text-[var(--slate-300)] hover:bg-[var(--navy-800)] hover:text-[var(--white)]"
+            disabled={signingOut}
+            onClick={() => void handleSignOut()}
+            className="disabled:opacity-50 inline-flex h-8 w-8 items-center justify-center rounded-[var(--radius-md)] text-[var(--slate-300)] hover:bg-[var(--navy-800)] hover:text-[var(--white)]"
           >
             <LogOut className="h-4 w-4" />
           </button>
         </div>
+        {signOutFailed && (
+          <p role="alert" className="mt-2 text-xs text-[var(--white)]">
+            Could not log out. Check your connection and try again.
+          </p>
+        )}
       </div>
     </div>
   );
 
   return (
     <div className="flex min-h-screen bg-[var(--bg-canvas)] text-[var(--text-body)]">
-      <aside className="hidden w-64 shrink-0 lg:block">{sidebarContent}</aside>
+      <aside className="sticky top-0 hidden h-screen w-64 shrink-0 lg:block">{sidebarContent}</aside>
 
       {drawerOpen && (
         <div className="fixed inset-0 z-40 flex lg:hidden">

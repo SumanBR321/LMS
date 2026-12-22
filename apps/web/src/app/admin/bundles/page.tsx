@@ -12,8 +12,6 @@ export default function AdminBundlesPage() {
     <DashboardShell
       title="Bundles"
       navItems={ADMIN_NAV_ITEMS}
-      userName="Platform Admin"
-      userRole="admin"
     >
       <div className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4">

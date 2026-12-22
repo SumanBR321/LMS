@@ -33,8 +33,6 @@ export default function AdminEditCoursePage({
     <DashboardShell
       title="Edit Course"
       navItems={ADMIN_NAV_ITEMS}
-      userName="Platform Admin"
-      userRole="admin"
     >
       <Suspense fallback={<div className="h-64 animate-pulse rounded bg-[var(--slate-200)]" />}>
         <AdminCourseLoader params={params} />

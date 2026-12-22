@@ -17,8 +17,9 @@ The platform is still being built and is **not ready for real customers**.
 
 | Area | State |
 |---|---|
-| Registration, email verification, password reset | Working from website to database |
-| Login, courses, orders, learning and admin APIs | Built, but the website pages still show sample data |
+| Registration, login, logout, email verification, passwords, profile, signed-in devices | Working from website to database |
+| Learner and admin pages | Only open to the right signed-in user, but their content is still sample data |
+| Course, order, learning and admin APIs | Built, but not connected to the website pages yet |
 | Payment confirmation from Razorpay (webhook) | Built and tested |
 | Creating the order with Razorpay | Not built: order IDs are placeholders, so no payment can be taken |
 | Video playback, file uploads, certificate PDFs | Not built: video access tokens are placeholders |
@@ -79,7 +80,7 @@ npm run dev:web
 | API health check | http://localhost:4000/health |
 | Test mailbox (every email the platform sends locally) | http://localhost:8025 |
 
-**6. Set the administrator's password.** The temporary password cannot open admin features. Go to http://localhost:3000/forgot-password, enter the `SEED_ADMIN_EMAIL` address, and follow the link that arrives in the test mailbox.
+**6. Set the administrator's password.** Log in at http://localhost:3000/login with `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD`. You must replace the temporary password before the admin pages open.
 
 **Without Docker:** install PostgreSQL 16 or newer, then set `DATABASE_URL` and `TEST_DATABASE_URL` to match it. For email, set `SMTP_URL` to any mail server, or leave it empty to turn emails off.
 
@@ -161,7 +162,7 @@ Finish the items under [Current status](#current-status) first.
 4. **Website.** Set the two `NEXT_PUBLIC_` settings, build with `npm ci --include=dev && npm run build:web`, and start with `npm run start:web`.
 5. **Email.** Verify the sending domain with the provider (SPF, DKIM and DMARC records), or messages will land in spam.
 6. **Razorpay.** Add the webhook `https://<api address>/api/v1/webhooks/razorpay` with the events `payment.captured`, `payment.failed` and `order.paid`. Its secret must match `RAZORPAY_WEBHOOK_SECRET`.
-7. **First administrator.** Set `SEED_ADMIN_EMAIL` to a real mailbox, run `npm run db:seed` once, set the password through "Forgot password", then remove both `SEED_ADMIN_` settings.
+7. **First administrator.** Set `SEED_ADMIN_EMAIL` to a real mailbox, run `npm run db:seed` once, log in and replace the temporary password, then remove both `SEED_ADMIN_` settings.
 
 ## Keep it running
 
