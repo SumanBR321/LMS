@@ -3,10 +3,12 @@ import { z } from 'zod';
 import { prisma } from '../../db/prisma.js';
 import { requireAuth, requireCsrf, requireRole } from '../../middleware/auth.js';
 import { AppError } from '../../middleware/error.js';
+import { adminCoursesRouter } from './courses.routes.js';
 
 export const adminRouter = Router();
 
 adminRouter.use(requireAuth, requireRole('admin'));
+adminRouter.use(adminCoursesRouter);
 
 async function writeAuditLog(params: {
   actorId: string;
@@ -48,77 +50,6 @@ adminRouter.get('/dashboard', async (_req, res, next) => {
         totalRevenuePaise: Number(revenueAgg._sum.totalPaise ?? 0n),
       },
     });
-  } catch (err) {
-    next(err);
-  }
-});
-
-const courseSchema = z
-  .object({
-    slug: z.string().trim().min(2).max(120),
-    title: z.string().trim().min(2).max(200),
-    summary: z.string().trim().max(500).optional(),
-    pricePaise: z.number().int().min(0),
-    status: z.enum(['draft', 'published', 'archived']).default('draft'),
-  })
-  .strict();
-
-adminRouter.post('/courses', requireCsrf, async (req, res, next) => {
-  try {
-    const input = courseSchema.parse(req.body);
-    const course = await prisma.course.create({
-      data: {
-        slug: input.slug,
-        title: input.title,
-        summary: input.summary ?? null,
-        pricePaise: BigInt(input.pricePaise),
-        status: input.status,
-      },
-    });
-
-    await writeAuditLog({
-      actorId: req.auth!.sub,
-      action: 'course.created',
-      entityType: 'course',
-      entityId: course.id,
-      ip: req.ip,
-    });
-
-    res.status(201).json({
-      course: { ...course, pricePaise: Number(course.pricePaise) },
-    });
-  } catch (err) {
-    next(err);
-  }
-});
-
-adminRouter.delete('/courses/:id', requireCsrf, async (req, res, next) => {
-  try {
-    const courseId = String(req.params.id);
-    const enrollmentCount = await prisma.enrollment.count({ where: { courseId } });
-
-    if (enrollmentCount > 0) {
-      await prisma.course.update({
-        where: { id: courseId },
-        data: { status: 'archived', deletedAt: new Date() },
-      });
-    } else {
-      await prisma.course.update({
-        where: { id: courseId },
-        data: { deletedAt: new Date() },
-      });
-    }
-
-    await writeAuditLog({
-      actorId: req.auth!.sub,
-      action: 'course.deleted',
-      entityType: 'course',
-      entityId: courseId,
-      metadata: { archivedOnly: enrollmentCount > 0 },
-      ip: req.ip,
-    });
-
-    res.status(204).send();
   } catch (err) {
     next(err);
   }

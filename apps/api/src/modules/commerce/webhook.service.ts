@@ -2,6 +2,7 @@ import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../../db/prisma.js';
 import { logger } from '../../lib/logger.js';
+import { accessUntil } from '../learning/enrollment.service.js';
 
 // Razorpay adds fields over time, so unknown keys are ignored here rather than rejected.
 export const webhookPayloadSchema = z.object({
@@ -159,15 +160,29 @@ async function enrollOrderItems(
       : [item.itemId];
 
     for (const courseId of courseIds) {
+      const key = { userId_courseId: { userId: order.userId, courseId } };
+      const [course, existing] = [
+        await tx.course.findUniqueOrThrow({
+          where: { id: courseId },
+          select: { accessDays: true },
+        }),
+        await tx.enrollment.findUnique({ where: key }),
+      ];
+      const expiresAt = accessUntil(course.accessDays, existing);
       await tx.enrollment.upsert({
-        where: { userId_courseId: { userId: order.userId, courseId } },
-        update: { status: 'active', orderId: order.id },
+        where: key,
+        update: {
+          status: existing?.completedAt ? 'completed' : 'active',
+          orderId: order.id,
+          expiresAt,
+        },
         create: {
           userId: order.userId,
           courseId,
           orderId: order.id,
           source: isBundle ? 'bundle' : 'purchase',
           status: 'active',
+          expiresAt,
         },
       });
     }

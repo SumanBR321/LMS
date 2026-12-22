@@ -28,16 +28,22 @@ function SidebarNav({
   onNavigate: () => void;
 }) {
   const pathname = usePathname();
+  // The closest match wins, so /admin is not also marked while on /admin/courses.
+  const activeHref = navItems
+    .map((item) => item.href)
+    .filter((href) => pathname === href || pathname.startsWith(`${href}/`))
+    .sort((a, b) => b.length - a.length)[0];
 
   return (
     <nav aria-label="Dashboard" className="flex-1 space-y-1 overflow-y-auto px-3 py-4">
       {navItems.map((item) => {
-        const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
+        const active = item.href === activeHref;
         return (
           <Link
             key={item.href}
             href={item.href}
             onClick={onNavigate}
+            aria-current={active ? 'page' : undefined}
             className={[
               'flex h-10 items-center justify-between rounded-[var(--radius-md)] px-3 text-sm transition-colors duration-120',
               active

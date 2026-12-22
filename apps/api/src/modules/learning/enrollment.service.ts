@@ -13,6 +13,14 @@ export function hasAccess(enrollment: Access | null | undefined): boolean {
   return usable && (!enrollment.expiresAt || enrollment.expiresAt > new Date());
 }
 
+/** When newly given access ends. Never shortens access the learner still has. `null` is for ever. */
+export function accessUntil(accessDays: number | null, existing?: Access | null): Date | null {
+  if (!accessDays) return null;
+  const current = hasAccess(existing) ? existing! : null;
+  if (current && !current.expiresAt) return null;
+  return new Date((current?.expiresAt?.getTime() ?? Date.now()) + accessDays * DAY_MS);
+}
+
 export async function assertActiveEnrollment(userId: string, courseId: string) {
   const enrollment = await prisma.enrollment.findUnique({
     where: { userId_courseId: { userId, courseId } },
@@ -48,7 +56,7 @@ export async function enrollInFreeCourse(userId: string, courseId: string): Prom
     throw new AppError(403, 'ENROLLMENT_BLOCKED', 'Your access to this course was removed');
   }
 
-  const expiresAt = course.accessDays ? new Date(Date.now() + course.accessDays * DAY_MS) : null;
+  const expiresAt = accessUntil(course.accessDays);
   if (existing) {
     // The status condition stops this from undoing a removal that happens at the same moment.
     await prisma.enrollment.updateMany({
@@ -140,21 +148,25 @@ export async function getMyCourses(userId: string) {
     },
   });
 
-  return enrollments.map(({ course, ...enrollment }) => ({
-    id: enrollment.id,
-    enrolledAt: enrollment.enrolledAt,
-    expiresAt: enrollment.expiresAt,
-    completed: enrollment.status === 'completed',
-    canLearn: hasAccess(enrollment) && course.status === 'published' && !course.deletedAt,
-    course: {
-      id: course.id,
-      slug: course.slug,
-      title: course.title,
-      category: course.category,
-      instructorName: course.instructor?.fullName ?? null,
-    },
-    ...summarizeProgress(course.modules),
-  }));
+  return enrollments.map(({ course, ...enrollment }) => {
+    const progress = summarizeProgress(course.modules);
+    return {
+      id: enrollment.id,
+      enrolledAt: enrollment.enrolledAt,
+      expiresAt: enrollment.expiresAt,
+      // The percentage also reaches 100 when an administrator removes the last unfinished lesson.
+      completed: enrollment.status === 'completed' || progress.progressPct === 100,
+      canLearn: hasAccess(enrollment) && course.status === 'published' && !course.deletedAt,
+      course: {
+        id: course.id,
+        slug: course.slug,
+        title: course.title,
+        category: course.category,
+        instructorName: course.instructor?.fullName ?? null,
+      },
+      ...progress,
+    };
+  });
 }
 
 /** Records a finished lesson, and finishes the course when it was the last required one. */

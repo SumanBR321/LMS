@@ -2,6 +2,7 @@ import '../config/load-env.js';
 import crypto from 'node:crypto';
 import type { LessonType } from '@prisma/client';
 import { hashPassword } from '../lib/crypto.js';
+import { slugify } from '../lib/slug.js';
 import { prisma } from './prisma.js';
 
 /**
@@ -203,12 +204,6 @@ const BUNDLES = [
     pricePaise: 599900,
   },
 ];
-
-const slugify = (text: string) =>
-  text
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '');
 
 async function main() {
   const env = process.env.NODE_ENV ?? 'development';

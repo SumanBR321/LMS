@@ -4,6 +4,7 @@ A learning platform for JASKRON Technologies. Learners browse courses and bundle
 
 - [Current status](#current-status)
 - [Run it on your computer](#run-it-on-your-computer)
+- [Add a course](#add-a-course)
 - [Everyday commands](#everyday-commands)
 - [Settings](#settings)
 - [How it works](#how-it-works)
@@ -21,9 +22,10 @@ The platform is still being built and is **not ready for real customers**.
 | Home, course and bundle pages, course search | Show the published courses in the database |
 | Free courses, learner dashboard, My Courses, progress, live sessions, certificates list | Working from website to database |
 | Course player | Lessons, progress and completion work. Text lessons show their text; videos, documents, quizzes and assignments show "not available yet" |
-| Assignments, assessments, resources, orders and all admin pages | Only open to the right signed-in user, but their content is still sample data |
+| Admin: courses, categories, modules and lessons | Working from website to database. Text lessons only: videos and files cannot be uploaded yet |
+| Assignments, assessments, resources, orders and the other admin pages | Only open to the right signed-in user, but their content is still sample data |
 | Checkout page | Shows the real item and price, but the payment itself is a demo |
-| Order and admin APIs | Built, but not connected to the website pages yet |
+| Orders, and the admin API for students, enrollments and payments | Built, but not connected to the website pages yet |
 | Payment confirmation from Razorpay (webhook) | Built and tested |
 | Creating the order with Razorpay | Not built: order IDs are placeholders, so no payment can be taken |
 | Video playback, file uploads, certificate PDFs | Not built: video access tokens are placeholders |
@@ -93,6 +95,15 @@ npm run db:seed:sample
 ```
 
 **Without Docker:** install PostgreSQL 16 or newer, then set `DATABASE_URL` and `TEST_DATABASE_URL` to match it. For email, set `SMTP_URL` to any mail server, or leave it empty to turn emails off.
+
+## Add a course
+
+1. Log in as an administrator and open **Courses**, then **Create Course**. Enter a title. This makes a draft that only administrators can see.
+2. Fill in **Details** and **Pricing**, then choose **Save changes**. A price of 0 makes the course free.
+3. Under **Curriculum**, add a module, then lessons. These save immediately.
+4. Choose **Publish**. The course needs at least one lesson, and appears on the website within five minutes.
+
+Unpublishing or archiving a course also closes it for learners who have already joined. Courses that learners have joined cannot be deleted.
 
 ## Everyday commands
 
