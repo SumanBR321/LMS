@@ -27,3 +27,6 @@ Thumbs.db
 
 # Local PostgreSQL cluster
 .pgdata/
+
+# Local design-check tool settings
+.impeccable/
