@@ -26,6 +26,14 @@ commerceRouter.post('/orders', requireAuth, requireCsrf, async (req, res, next) 
     const input = createOrderSchema.parse(req.body);
     const userId = req.auth!.sub;
 
+    const buyer = await prisma.user.findUniqueOrThrow({
+      where: { id: userId },
+      select: { emailVerifiedAt: true },
+    });
+    if (!buyer.emailVerifiedAt) {
+      throw new AppError(403, 'EMAIL_NOT_VERIFIED', 'Verify your email before buying a course');
+    }
+
     const existing = await prisma.order.findUnique({
       where: { userId_idempotencyKey: { userId, idempotencyKey } },
     });

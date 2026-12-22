@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { Router, type Response } from 'express';
 import { z } from 'zod';
 import { prisma } from '../../db/prisma.js';
-import { env } from '../../config/env.js';
+import { env, isDeployed } from '../../config/env.js';
 import { authLimiter } from '../../middleware/rateLimit.js';
 import { requireAuth, requireCsrf } from '../../middleware/auth.js';
 import { AppError } from '../../middleware/error.js';
@@ -13,18 +13,16 @@ import {
   signAccessToken,
   verifyPassword,
 } from '../../lib/crypto.js';
+import { consumeEmailToken, sendTokenEmail } from './email-tokens.js';
 
 export const authRouter = Router();
-
-// Plain HTTP is only used on a developer machine; staging must get Secure cookies too.
-const secureCookies = env.NODE_ENV === 'production' || env.NODE_ENV === 'staging';
 
 function setSessionCookies(res: Response, accessToken: string, refreshToken: string) {
   const cookieDomain = env.COOKIE_DOMAIN === 'localhost' ? undefined : env.COOKIE_DOMAIN;
 
   res.cookie('access_token', accessToken, {
     httpOnly: true,
-    secure: secureCookies,
+    secure: isDeployed,
     sameSite: 'lax',
     domain: cookieDomain,
     path: '/',
@@ -33,7 +31,7 @@ function setSessionCookies(res: Response, accessToken: string, refreshToken: str
 
   res.cookie('refresh_token', refreshToken, {
     httpOnly: true,
-    secure: secureCookies,
+    secure: isDeployed,
     sameSite: 'lax',
     domain: cookieDomain,
     path: '/api/v1/auth',
@@ -42,7 +40,7 @@ function setSessionCookies(res: Response, accessToken: string, refreshToken: str
 
   res.cookie('csrf_token', generateOpaqueToken(), {
     httpOnly: false,
-    secure: secureCookies,
+    secure: isDeployed,
     sameSite: 'lax',
     domain: cookieDomain,
     path: '/',
@@ -69,30 +67,32 @@ const registerSchema = z
 authRouter.post('/register', authLimiter, async (req, res, next) => {
   try {
     const input = registerSchema.parse(req.body);
-    const existing = await prisma.user.findUnique({ where: { email: input.email } });
+    // Hash first in every case so response time does not reveal whether the account exists.
+    const passwordHash = await hashPassword(input.password);
+    const details = { fullName: input.fullName, phone: input.phone, passwordHash };
 
-    if (!existing) {
-      const passwordHash = await hashPassword(input.password);
-      const user = await prisma.user.create({
-        data: {
-          email: input.email,
-          phone: input.phone,
-          fullName: input.fullName,
-          passwordHash,
-          role: 'learner',
-          status: 'pending',
-        },
-      });
+    const created = await prisma.user.createMany({
+      data: { ...details, email: input.email, role: 'learner', status: 'pending' },
+      skipDuplicates: true,
+    });
+    const user = await prisma.user.findUniqueOrThrow({ where: { email: input.email } });
 
-      const rawToken = generateOpaqueToken();
-      await prisma.emailToken.create({
-        data: {
-          userId: user.id,
-          tokenHash: hashToken(rawToken),
-          purpose: 'verify_email',
-          expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
-        },
-      });
+    if (user.status === 'pending' && !user.emailVerifiedAt) {
+      if (created.count === 0) {
+        // Nobody has proved they own this address yet. Without this, a stranger could register it
+        // first and keep a working password after the real owner verifies.
+        await prisma.$transaction([
+          prisma.user.updateMany({
+            where: { id: user.id, status: 'pending', emailVerifiedAt: null },
+            data: details,
+          }),
+          prisma.refreshToken.updateMany({
+            where: { userId: user.id, revokedAt: null },
+            data: { revokedAt: new Date() },
+          }),
+        ]);
+      }
+      void sendTokenEmail(user, 'verify_email');
     }
 
     // Generic response prevents account enumeration (SECURITY-RULES.md Part B-5)
@@ -111,12 +111,16 @@ const loginSchema = z
   })
   .strict();
 
+const dummyHash = hashPassword(generateOpaqueToken());
+
 authRouter.post('/login', authLimiter, async (req, res, next) => {
   try {
     const input = loginSchema.parse(req.body);
     const user = await prisma.user.findUnique({ where: { email: input.email } });
 
-    if (!user || !(await verifyPassword(user.passwordHash, input.password))) {
+    // Verify against a dummy hash for unknown emails so both cases take the same time.
+    const passwordOk = await verifyPassword(user?.passwordHash ?? (await dummyHash), input.password);
+    if (!user || !passwordOk) {
       throw new AppError(401, 'INVALID_CREDENTIALS', 'Invalid email or password');
     }
 
@@ -278,56 +282,58 @@ authRouter.get('/me', requireAuth, async (req, res, next) => {
   }
 });
 
-authRouter.post(
-  '/forgot-password',
-  authLimiter,
-  async (req, res, next) => {
-    try {
-      const { email } = z.object({ email: z.string().trim().email().toLowerCase() }).strict().parse(req.body);
-      const user = await prisma.user.findUnique({ where: { email } });
-      if (user) {
-        await prisma.emailToken.create({
-          data: {
-            userId: user.id,
-            tokenHash: hashToken(generateOpaqueToken()),
-            purpose: 'reset_password',
-            expiresAt: new Date(Date.now() + 30 * 60 * 1000),
-          },
-        });
-      }
-      res.status(200).json({
-        message: 'If an account exists for that email, a password reset link has been sent.',
-      });
-    } catch (err) {
-      next(err);
+const emailOnlySchema = z.object({ email: z.string().trim().email().toLowerCase() }).strict();
+
+authRouter.post('/forgot-password', authLimiter, async (req, res, next) => {
+  try {
+    const { email } = emailOnlySchema.parse(req.body);
+    const user = await prisma.user.findUnique({ where: { email } });
+    if (user && user.status !== 'suspended') void sendTokenEmail(user, 'reset_password');
+
+    res.status(200).json({
+      message: 'If an account exists for that email, a password reset link has been sent.',
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+authRouter.post('/resend-verification', authLimiter, async (req, res, next) => {
+  try {
+    const { email } = emailOnlySchema.parse(req.body);
+    const user = await prisma.user.findUnique({ where: { email } });
+    if (user?.status === 'pending' && !user.emailVerifiedAt) {
+      void sendTokenEmail(user, 'verify_email');
     }
-  },
-);
+
+    res.status(200).json({
+      message: 'If this email is eligible, a verification link has been sent.',
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+const resetPasswordSchema = z
+  .object({ token: z.string().min(32).max(128), password: z.string().min(10).max(128) })
+  .strict();
 
 authRouter.post('/reset-password', authLimiter, async (req, res, next) => {
   try {
-    const { token, password } = z
-      .object({ token: z.string().min(32), password: z.string().min(10).max(128) })
-      .strict()
-      .parse(req.body);
-
-    const record = await prisma.emailToken.findUnique({
-      where: { tokenHash: hashToken(token) },
-    });
-
-    if (!record || record.purpose !== 'reset_password' || record.usedAt || record.expiresAt < new Date()) {
-      throw new AppError(400, 'INVALID_TOKEN', 'Reset token is invalid or expired');
-    }
-
+    const { token, password } = resetPasswordSchema.parse(req.body);
     const passwordHash = await hashPassword(password);
-    await prisma.$transaction([
-      prisma.user.update({ where: { id: record.userId }, data: { passwordHash, mustChangePassword: false } }),
-      prisma.emailToken.update({ where: { id: record.id }, data: { usedAt: new Date() } }),
-      prisma.refreshToken.updateMany({
-        where: { userId: record.userId, revokedAt: null },
+
+    await prisma.$transaction(async (tx) => {
+      const userId = await consumeEmailToken(tx, token, 'reset_password');
+      await tx.user.update({
+        where: { id: userId },
+        data: { passwordHash, mustChangePassword: false },
+      });
+      await tx.refreshToken.updateMany({
+        where: { userId, revokedAt: null },
         data: { revokedAt: new Date() },
-      }),
-    ]);
+      });
+    });
 
     res.status(200).json({ message: 'Password updated' });
   } catch (err) {
@@ -379,22 +385,17 @@ authRouter.post('/change-password', authLimiter, requireAuth, requireCsrf, async
 
 authRouter.post('/verify-email', authLimiter, async (req, res, next) => {
   try {
-    const { token } = z.object({ token: z.string().min(32) }).strict().parse(req.body);
-    const record = await prisma.emailToken.findUnique({
-      where: { tokenHash: hashToken(token) },
+    const { token } = z.object({ token: z.string().min(32).max(128) }).strict().parse(req.body);
+
+    await prisma.$transaction(async (tx) => {
+      const userId = await consumeEmailToken(tx, token, 'verify_email');
+      await tx.user.update({ where: { id: userId }, data: { emailVerifiedAt: new Date() } });
+      // Only pending accounts become active; verifying must not lift a suspension.
+      await tx.user.updateMany({
+        where: { id: userId, status: 'pending' },
+        data: { status: 'active' },
+      });
     });
-
-    if (!record || record.purpose !== 'verify_email' || record.usedAt || record.expiresAt < new Date()) {
-      throw new AppError(400, 'INVALID_TOKEN', 'Verification token is invalid or expired');
-    }
-
-    await prisma.$transaction([
-      prisma.user.update({
-        where: { id: record.userId },
-        data: { emailVerifiedAt: new Date(), status: 'active' },
-      }),
-      prisma.emailToken.update({ where: { id: record.id }, data: { usedAt: new Date() } }),
-    ]);
 
     res.status(200).json({ message: 'Email verified' });
   } catch (err) {

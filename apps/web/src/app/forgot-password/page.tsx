@@ -6,15 +6,28 @@ import { MailCheck } from 'lucide-react';
 import { AuthLayout } from '@/components/layout/AuthLayout';
 import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
+import { FormAlert } from '@/components/auth/FormAlert';
+import { authErrorMessage, requestPasswordReset } from '@/lib/auth-api';
 
 export default function ForgotPasswordPage() {
   const [email, setEmail] = React.useState('');
   const [sent, setSent] = React.useState(false);
+  const [submitting, setSubmitting] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
 
-  const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!email.trim()) return;
-    setSent(true);
+    setError(null);
+    setSubmitting(true);
+    try {
+      await requestPasswordReset(email.trim());
+      setSent(true);
+    } catch (err) {
+      setError(authErrorMessage(err));
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -43,6 +56,8 @@ export default function ForgotPasswordPage() {
             Enter your account email and we&apos;ll send you a reset link.
           </p>
 
+          {error && <FormAlert message={error} />}
+
           <form onSubmit={handleSubmit} className="mt-6 space-y-5">
             <Input
               label="Email address"
@@ -54,7 +69,7 @@ export default function ForgotPasswordPage() {
               onChange={(e) => setEmail(e.target.value)}
               placeholder="you@example.com"
             />
-            <Button type="submit" variant="primary" size="lg" className="w-full">
+            <Button type="submit" variant="primary" size="lg" loading={submitting} className="w-full">
               Send reset link
             </Button>
           </form>

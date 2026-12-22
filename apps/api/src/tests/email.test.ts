@@ -1,0 +1,182 @@
+import net from 'node:net';
+import type { AddressInfo } from 'node:net';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import request from 'supertest';
+
+/** Minimal SMTP server, so tests cover the real SMTP connection rather than a mock. */
+const inbox: { to: string; body: string }[] = [];
+const smtp = net.createServer((socket) => {
+  let buffer = '';
+  let to = '';
+  let inData = false;
+  socket.write('220 test\r\n');
+  socket.on('data', (chunk) => {
+    buffer += chunk.toString('utf8');
+    for (;;) {
+      const end = inData ? '\r\n.\r\n' : '\r\n';
+      const at = buffer.indexOf(end);
+      if (at < 0) return;
+      const text = buffer.slice(0, at);
+      buffer = buffer.slice(at + end.length);
+      if (inData) {
+        inData = false;
+        // Undo quoted-printable line wrapping and escapes.
+        const body = text
+          .replace(/=\r\n/g, '')
+          .replace(/=([0-9A-F]{2})/g, (_m, hex: string) => String.fromCharCode(parseInt(hex, 16)));
+        inbox.push({ to, body });
+        socket.write('250 ok\r\n');
+      } else if (text.startsWith('RCPT TO:')) {
+        to = text.slice(9, text.indexOf('>'));
+        socket.write('250 ok\r\n');
+      } else if (text === 'DATA') {
+        inData = true;
+        socket.write('354 go\r\n');
+      } else {
+        socket.write(text === 'QUIT' ? '221 bye\r\n' : '250 ok\r\n');
+      }
+    }
+  });
+  socket.on('error', () => undefined);
+});
+await new Promise<void>((resolve) => smtp.listen(0, '127.0.0.1', resolve));
+process.env.SMTP_URL = `smtp://127.0.0.1:${(smtp.address() as AddressInfo).port}`;
+
+const { createApp } = await import('../app.js');
+const { prisma } = await import('../db/prisma.js');
+const { verifyPassword } = await import('../lib/crypto.js');
+
+const EMAIL = 'learner@example.test';
+const details = { fullName: 'Test Learner', email: EMAIL, phone: '9876543210' };
+const PASSWORD = 'first-password-1';
+
+let testNumber = 0;
+const app = createApp();
+app.set('trust proxy', 1);
+/** Each test gets its own client address so the per-IP limiter does not carry over. */
+const post = (path: string, body: object) =>
+  request(app)
+    .post(`/api/v1/auth${path}`)
+    .set('X-Forwarded-For', `10.0.0.${testNumber}`)
+    .send(body);
+
+beforeEach(async () => {
+  testNumber += 1;
+  inbox.length = 0;
+  await prisma.$executeRaw`TRUNCATE "User" CASCADE`;
+});
+afterAll(async () => {
+  await prisma.$disconnect();
+  smtp.close();
+});
+
+async function nextToken(path: string, count = 1): Promise<string> {
+  await vi.waitFor(() => expect(inbox).toHaveLength(count), { timeout: 5000 });
+  const mail = inbox[count - 1]!;
+  expect(mail.to).toBe(EMAIL);
+  const match = mail.body.match(new RegExp(`http://localhost:3000${path}\\?token=([0-9a-f]{64})`));
+  expect(match).not.toBeNull();
+  return match![1]!;
+}
+const user = () => prisma.user.findUniqueOrThrow({ where: { email: EMAIL } });
+const skipCooldown = () =>
+  prisma.emailToken.updateMany({ data: { createdAt: new Date(Date.now() - 61_000) } });
+/** Long enough for an unwanted email to arrive if one were sent. */
+const settle = () => new Promise((resolve) => setTimeout(resolve, 300));
+
+describe('Account emails', () => {
+  it('verifies a new account once through the emailed link', async () => {
+    await post('/register', { ...details, password: PASSWORD });
+    const token = await nextToken('/verify-email');
+    expect((await user()).status).toBe('pending');
+
+    expect((await post('/verify-email', { token })).status).toBe(200);
+    expect((await user()).status).toBe('active');
+    expect((await user()).emailVerifiedAt).not.toBeNull();
+    expect((await post('/verify-email', { token })).body.error.code).toBe('INVALID_TOKEN');
+  });
+
+  it('resends at most once a minute, and the newer link replaces the older one', async () => {
+    await post('/register', { ...details, password: PASSWORD });
+    const first = await nextToken('/verify-email');
+    await post('/resend-verification', { email: EMAIL });
+    await settle();
+    expect(inbox).toHaveLength(1);
+
+    await skipCooldown();
+    await post('/resend-verification', { email: EMAIL });
+    const second = await nextToken('/verify-email', 2);
+    expect((await post('/verify-email', { token: first })).status).toBe(400);
+    expect((await post('/verify-email', { token: second })).status).toBe(200);
+  });
+
+  it('does not let a stranger keep a password on an address someone else then registers', async () => {
+    await post('/register', { ...details, password: 'stranger-password' });
+    await post('/login', { email: EMAIL, password: 'stranger-password' });
+    await post('/register', { ...details, password: PASSWORD });
+
+    expect(await prisma.refreshToken.count({ where: { revokedAt: null } })).toBe(0);
+    expect(await verifyPassword((await user()).passwordHash, PASSWORD)).toBe(true);
+  });
+
+  it('never changes a verified account when its address is registered again', async () => {
+    await post('/register', { ...details, password: PASSWORD });
+    await post('/verify-email', { token: await nextToken('/verify-email') });
+    await skipCooldown();
+    const again = await post('/register', { ...details, password: 'stranger-password' });
+    await settle();
+
+    expect(again.status).toBe(201);
+    expect(inbox).toHaveLength(1);
+    expect(await verifyPassword((await user()).passwordHash, PASSWORD)).toBe(true);
+  });
+
+  it('resets the password once and ends existing sessions', async () => {
+    await post('/register', { ...details, password: PASSWORD });
+    await nextToken('/verify-email');
+    await post('/login', { email: EMAIL, password: PASSWORD });
+    await post('/forgot-password', { email: EMAIL });
+    const token = await nextToken('/reset-password', 2);
+
+    expect((await post('/verify-email', { token })).status).toBe(400);
+    const body = { token, password: 'second-password-1' };
+    expect((await post('/reset-password', body)).status).toBe(200);
+    expect((await post('/reset-password', body)).status).toBe(400);
+    expect(await prisma.refreshToken.count({ where: { revokedAt: null } })).toBe(0);
+    expect((await post('/login', { email: EMAIL, password: PASSWORD })).status).toBe(401);
+    expect((await post('/login', { email: EMAIL, password: body.password })).status).toBe(200);
+  });
+
+  it('rejects an expired link', async () => {
+    await post('/register', { ...details, password: PASSWORD });
+    const token = await nextToken('/verify-email');
+    await prisma.emailToken.updateMany({ data: { expiresAt: new Date(Date.now() - 1000) } });
+    expect((await post('/verify-email', { token })).status).toBe(400);
+  });
+
+  it('does not lift a suspension when the email is verified', async () => {
+    await post('/register', { ...details, password: PASSWORD });
+    const token = await nextToken('/verify-email');
+    await prisma.user.updateMany({ data: { status: 'suspended' } });
+    await post('/verify-email', { token });
+    expect((await user()).status).toBe('suspended');
+  });
+
+  it('answers the same for unknown addresses and sends nothing', async () => {
+    await post('/register', { ...details, password: PASSWORD });
+    await nextToken('/verify-email');
+    for (const path of ['/forgot-password', '/resend-verification']) {
+      const unknown = await post(path, { email: 'nobody@example.test' });
+      const known = await post(path, { email: EMAIL });
+      expect([unknown.status, unknown.body]).toEqual([known.status, known.body]);
+    }
+    await settle();
+    expect(inbox.every((mail) => mail.to === EMAIL)).toBe(true);
+  });
+
+  it('stores only a hash of the emailed token', async () => {
+    await post('/register', { ...details, password: PASSWORD });
+    const token = await nextToken('/verify-email');
+    expect((await prisma.emailToken.findFirstOrThrow()).tokenHash).not.toBe(token);
+  });
+});

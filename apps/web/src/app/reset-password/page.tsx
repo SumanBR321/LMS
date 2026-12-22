@@ -8,6 +8,8 @@ import { AlertCircle, CheckCircle2 } from 'lucide-react';
 import { AuthLayout } from '@/components/layout/AuthLayout';
 import { PasswordInput } from '@/components/ui/PasswordInput';
 import { Button } from '@/components/ui/Button';
+import { FormAlert } from '@/components/auth/FormAlert';
+import { authErrorMessage, isInvalidLink, resetPassword } from '@/lib/auth-api';
 
 function ResetPasswordForm() {
   const searchParams = useSearchParams();
@@ -17,8 +19,10 @@ function ResetPasswordForm() {
   const [confirmPassword, setConfirmPassword] = React.useState('');
   const [error, setError] = React.useState<string | null>(null);
   const [done, setDone] = React.useState(false);
+  const [linkInvalid, setLinkInvalid] = React.useState(false);
+  const [submitting, setSubmitting] = React.useState(false);
 
-  if (!token) {
+  if (!token || linkInvalid) {
     return (
       <div className="space-y-4">
         <div className="flex h-12 w-12 items-center justify-center rounded-full bg-[#FFF1F2] text-[#DC2626]">
@@ -26,7 +30,7 @@ function ResetPasswordForm() {
         </div>
         <h2 className="text-2xl font-semibold text-[var(--text-heading)]">Invalid or expired link</h2>
         <p className="text-sm leading-6 text-[var(--text-secondary)]">
-          This password reset link is missing or has expired. Please request a new reset link.
+          This password reset link is missing, expired or already used. Please request a new one.
         </p>
         <div className="pt-2">
           <Link href="/forgot-password">
@@ -60,7 +64,7 @@ function ResetPasswordForm() {
     );
   }
 
-  const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setError(null);
     if (password.length < 10) {
@@ -71,7 +75,16 @@ function ResetPasswordForm() {
       setError('Passwords do not match.');
       return;
     }
-    setDone(true);
+    setSubmitting(true);
+    try {
+      await resetPassword(token, password);
+      setDone(true);
+    } catch (err) {
+      if (isInvalidLink(err)) setLinkInvalid(true);
+      else setError(authErrorMessage(err));
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -81,15 +94,7 @@ function ResetPasswordForm() {
         Choose a strong password of at least 10 characters.
       </p>
 
-      {error && (
-        <div
-          role="alert"
-          className="mt-5 flex items-start gap-2.5 rounded-[var(--radius-md)] border border-[#FECACA] bg-[#FFF1F2] p-3 text-sm text-[#7F1D1D]"
-        >
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#DC2626]" aria-hidden="true" />
-          <span>{error}</span>
-        </div>
-      )}
+      {error && <FormAlert message={error} />}
 
       <form onSubmit={handleSubmit} className="mt-6 space-y-4">
         <PasswordInput
@@ -111,7 +116,7 @@ function ResetPasswordForm() {
           onChange={(e) => setConfirmPassword(e.target.value)}
           placeholder="Re-enter your password"
         />
-        <Button type="submit" variant="primary" size="lg" className="w-full">
+        <Button type="submit" variant="primary" size="lg" loading={submitting} className="w-full">
           Update password
         </Button>
       </form>

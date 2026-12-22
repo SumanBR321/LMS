@@ -2,11 +2,14 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { AlertCircle, MailCheck } from 'lucide-react';
+import { MailCheck } from 'lucide-react';
 import { AuthLayout } from '@/components/layout/AuthLayout';
 import { Input } from '@/components/ui/Input';
 import { PasswordInput } from '@/components/ui/PasswordInput';
 import { Button } from '@/components/ui/Button';
+import { FormAlert } from '@/components/auth/FormAlert';
+import { ResendVerification } from '@/components/auth/ResendVerification';
+import { authErrorMessage, registerAccount } from '@/lib/auth-api';
 
 export default function RegisterPage() {
   const [fullName, setFullName] = React.useState('');
@@ -17,17 +20,9 @@ export default function RegisterPage() {
   const [acceptedTerms, setAcceptedTerms] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [registered, setRegistered] = React.useState(false);
-  const [cooldown, setCooldown] = React.useState(0);
+  const [submitting, setSubmitting] = React.useState(false);
 
-  React.useEffect(() => {
-    if (cooldown <= 0) return;
-    const timer = window.setInterval(() => {
-      setCooldown((prev) => (prev > 0 ? prev - 1 : 0));
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [cooldown]);
-
-  const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setError(null);
 
@@ -44,8 +39,15 @@ export default function RegisterPage() {
       return;
     }
 
-    setRegistered(true);
-    setCooldown(60);
+    setSubmitting(true);
+    try {
+      await registerAccount({ fullName: fullName.trim(), email: email.trim(), phone: mobile, password });
+      setRegistered(true);
+    } catch (err) {
+      setError(authErrorMessage(err));
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   if (registered) {
@@ -57,19 +59,12 @@ export default function RegisterPage() {
           </div>
           <h2 className="text-2xl font-semibold text-[var(--text-heading)]">Check your email</h2>
           <p className="text-sm leading-6 text-[var(--text-secondary)]">
-            We&apos;ve sent a verification link to{' '}
+            If this address is new to us, we&apos;ve sent a verification link to{' '}
             <span className="font-medium text-[var(--text-heading)]">{email}</span>. Verify your email before purchasing courses.
           </p>
 
           <div className="flex flex-col gap-3 pt-2">
-            <Button
-              variant="secondary"
-              size="md"
-              disabled={cooldown > 0}
-              onClick={() => setCooldown(60)}
-            >
-              {cooldown > 0 ? `Resend link in ${cooldown}s` : 'Resend verification email'}
-            </Button>
+            <ResendVerification email={email.trim()} initialCooldown={60} />
             <Button
               variant="ghost"
               size="md"
@@ -94,15 +89,7 @@ export default function RegisterPage() {
           Register to enroll in courses, track progress, and earn certificates.
         </p>
 
-        {error && (
-          <div
-            role="alert"
-            className="mt-5 flex items-start gap-2.5 rounded-[var(--radius-md)] border border-[#FECACA] bg-[#FFF1F2] p-3 text-sm text-[#7F1D1D]"
-          >
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#DC2626]" aria-hidden="true" />
-            <span>{error}</span>
-          </div>
-        )}
+        {error && <FormAlert message={error} />}
 
         <form onSubmit={handleSubmit} className="mt-6 space-y-4">
           <Input
@@ -192,7 +179,7 @@ export default function RegisterPage() {
             </span>
           </label>
 
-          <Button type="submit" variant="primary" size="lg" className="w-full">
+          <Button type="submit" variant="primary" size="lg" loading={submitting} className="w-full">
             Create account
           </Button>
         </form>

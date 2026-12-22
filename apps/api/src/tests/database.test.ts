@@ -27,7 +27,7 @@ async function withFailing<T extends object, R>(target: T, method: keyof T, run:
 }
 
 async function createUser(
-  overrides: { role?: UserRole; mustChangePassword?: boolean; passwordHash?: string } = {},
+  overrides: { emailVerifiedAt?: null; role?: UserRole; mustChangePassword?: boolean; passwordHash?: string } = {},
 ) {
   return prisma.user.create({
     data: {
@@ -35,6 +35,7 @@ async function createUser(
       fullName: 'Test User',
       passwordHash: 'unused',
       status: 'active',
+      emailVerifiedAt: new Date(),
       ...overrides,
     },
   });
@@ -250,6 +251,13 @@ describe('Orders', () => {
       .get(`/api/v1/orders/${order.id}`)
       .set('Cookie', cookiesFor(await createUser()));
     expect(res.status).toBe(404);
+  });
+
+  it('refuses checkout until the email is verified', async () => {
+    const cookie = cookiesFor(await createUser({ emailVerifiedAt: null }));
+    const course = await createCourse();
+    const res = await post(cookie, '/orders', { itemType: 'course', itemId: course.id });
+    expect(res.body.error.code).toBe('EMAIL_NOT_VERIFIED');
   });
 
   it('refuses a client-supplied price and a zero total', async () => {
