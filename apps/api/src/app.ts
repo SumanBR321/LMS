@@ -12,6 +12,8 @@ import { authRouter } from './modules/auth/auth.routes.js';
 import { catalogRouter } from './modules/catalog/catalog.routes.js';
 import { commerceRouter } from './modules/commerce/commerce.routes.js';
 import { webhookRouter } from './modules/commerce/webhook.routes.js';
+import { learningRouter } from './modules/learning/learning.routes.js';
+import { adminRouter } from './modules/admin/admin.routes.js';
 
 export function createApp() {
   const app = express();
@@ -43,6 +45,8 @@ export function createApp() {
   app.use('/api/v1/auth', authRouter);
   app.use('/api/v1', catalogRouter);
   app.use('/api/v1', commerceRouter);
+  app.use('/api/v1', learningRouter);
+  app.use('/api/v1/admin', adminRouter);
 
   app.use(notFoundHandler);
   app.use(errorHandler);
