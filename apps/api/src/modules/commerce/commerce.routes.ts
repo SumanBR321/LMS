@@ -85,12 +85,16 @@ commerceRouter.post('/orders', requireAuth, requireCsrf, async (req, res, next) 
     }
 
     const totalPaise = subtotalPaise - discountPaise;
+    if (totalPaise <= 0n) {
+      // No payment means no webhook, and only the webhook may mark an order paid (PRD-1).
+      throw new AppError(400, 'ZERO_TOTAL_UNSUPPORTED', 'This order cannot be checked out online');
+    }
     const razorpayOrderId = `order_rzp_${crypto.randomBytes(8).toString('hex')}`;
 
     const order = await prisma.order.create({
       data: {
         userId,
-        status: totalPaise === 0n ? 'paid' : 'created',
+        status: 'created',
         subtotalPaise,
         discountPaise,
         taxPaise: 0n,

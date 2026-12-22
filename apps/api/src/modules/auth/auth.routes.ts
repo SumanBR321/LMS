@@ -16,14 +16,15 @@ import {
 
 export const authRouter = Router();
 
-const isProd = env.NODE_ENV === 'production';
+// Plain HTTP is only used on a developer machine; staging must get Secure cookies too.
+const secureCookies = env.NODE_ENV === 'production' || env.NODE_ENV === 'staging';
 
 function setSessionCookies(res: Response, accessToken: string, refreshToken: string) {
   const cookieDomain = env.COOKIE_DOMAIN === 'localhost' ? undefined : env.COOKIE_DOMAIN;
 
   res.cookie('access_token', accessToken, {
     httpOnly: true,
-    secure: isProd,
+    secure: secureCookies,
     sameSite: 'lax',
     domain: cookieDomain,
     path: '/',
@@ -32,7 +33,7 @@ function setSessionCookies(res: Response, accessToken: string, refreshToken: str
 
   res.cookie('refresh_token', refreshToken, {
     httpOnly: true,
-    secure: isProd,
+    secure: secureCookies,
     sameSite: 'lax',
     domain: cookieDomain,
     path: '/api/v1/auth',
@@ -41,7 +42,7 @@ function setSessionCookies(res: Response, accessToken: string, refreshToken: str
 
   res.cookie('csrf_token', generateOpaqueToken(), {
     httpOnly: false,
-    secure: isProd,
+    secure: secureCookies,
     sameSite: 'lax',
     domain: cookieDomain,
     path: '/',
@@ -151,6 +152,7 @@ authRouter.post('/login', authLimiter, async (req, res, next) => {
         fullName: user.fullName,
         role: user.role,
         status: user.status,
+        mustChangePassword: user.mustChangePassword,
       },
     });
   } catch (err) {
@@ -202,10 +204,14 @@ authRouter.post('/refresh', async (req, res, next) => {
           userAgent: req.header('user-agent') ?? null,
         },
       });
-      await tx.refreshToken.update({
-        where: { id: existing.id },
+      // Conditional claim: two concurrent refreshes must not both rotate the same token.
+      const claimed = await tx.refreshToken.updateMany({
+        where: { id: existing.id, revokedAt: null },
         data: { revokedAt: new Date(), replacedBy: created.id },
       });
+      if (claimed.count !== 1) {
+        throw new AppError(401, 'UNAUTHORIZED', 'Refresh token already used');
+      }
       return created;
     });
 
@@ -263,6 +269,7 @@ authRouter.get('/me', requireAuth, async (req, res, next) => {
         role: true,
         status: true,
         emailVerifiedAt: true,
+        mustChangePassword: true,
       },
     });
     res.status(200).json({ user });
@@ -314,7 +321,7 @@ authRouter.post('/reset-password', authLimiter, async (req, res, next) => {
 
     const passwordHash = await hashPassword(password);
     await prisma.$transaction([
-      prisma.user.update({ where: { id: record.userId }, data: { passwordHash } }),
+      prisma.user.update({ where: { id: record.userId }, data: { passwordHash, mustChangePassword: false } }),
       prisma.emailToken.update({ where: { id: record.id }, data: { usedAt: new Date() } }),
       prisma.refreshToken.updateMany({
         where: { userId: record.userId, revokedAt: null },
@@ -323,6 +330,48 @@ authRouter.post('/reset-password', authLimiter, async (req, res, next) => {
     ]);
 
     res.status(200).json({ message: 'Password updated' });
+  } catch (err) {
+    next(err);
+  }
+});
+
+const changePasswordSchema = z
+  .object({
+    currentPassword: z.string().min(1).max(128),
+    newPassword: z.string().min(10).max(128),
+  })
+  .strict();
+
+authRouter.post('/change-password', authLimiter, requireAuth, requireCsrf, async (req, res, next) => {
+  try {
+    const { currentPassword, newPassword } = changePasswordSchema.parse(req.body);
+    const user = await prisma.user.findUniqueOrThrow({ where: { id: req.auth!.sub } });
+
+    if (!(await verifyPassword(user.passwordHash, currentPassword))) {
+      throw new AppError(400, 'INVALID_CREDENTIALS', 'Current password is incorrect');
+    }
+    if (currentPassword === newPassword) {
+      throw new AppError(400, 'PASSWORD_UNCHANGED', 'Choose a different password');
+    }
+
+    const now = new Date();
+    await prisma.$transaction([
+      prisma.user.update({
+        where: { id: user.id },
+        data: { passwordHash: await hashPassword(newPassword), mustChangePassword: false },
+      }),
+      prisma.refreshToken.updateMany({
+        where: { userId: user.id, revokedAt: null },
+        data: { revokedAt: now },
+      }),
+      prisma.emailToken.updateMany({
+        where: { userId: user.id, purpose: 'reset_password', usedAt: null },
+        data: { usedAt: now },
+      }),
+    ]);
+
+    clearSessionCookies(res);
+    res.status(200).json({ message: 'Password updated. Please sign in again.' });
   } catch (err) {
     next(err);
   }

@@ -1,4 +1,4 @@
-import 'dotenv/config';
+import '../config/load-env.js';
 import argon2 from 'argon2';
 import { prisma } from './prisma.js';
 
@@ -27,6 +27,7 @@ async function main() {
       role: 'admin',
       status: 'active',
       emailVerifiedAt: new Date(),
+      mustChangePassword: true,
     },
   });
 

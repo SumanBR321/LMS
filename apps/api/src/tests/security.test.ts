@@ -1,19 +1,9 @@
-import { describe, expect, it, beforeAll } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import request from 'supertest';
-
-// Set test env vars before importing app
-beforeAll(() => {
-  process.env.NODE_ENV = 'test';
-  process.env.DATABASE_URL = 'postgresql://postgres:postgres@localhost:5432/jaskron_lms';
-  process.env.JWT_ACCESS_SECRET = 'test_jwt_access_secret_minimum_32_characters_long';
-  process.env.REFRESH_TOKEN_PEPPER = 'test_refresh_token_pepper_minimum_32_characters';
-  process.env.CSRF_SECRET = 'test_csrf_secret_minimum_32_characters_long_123';
-  process.env.RAZORPAY_WEBHOOK_SECRET = 'test_webhook_secret_123';
-});
+import { createApp } from '../app.js';
 
 describe('API Security & Negative Tests', () => {
   it('GET /health returns 200 ok', async () => {
-    const { createApp } = await import('../app.js');
     const app = createApp();
     const res = await request(app).get('/health');
     expect(res.status).toBe(200);
@@ -21,7 +11,6 @@ describe('API Security & Negative Tests', () => {
   });
 
   it('rejects unauthenticated access to protected routes (401)', async () => {
-    const { createApp } = await import('../app.js');
     const app = createApp();
 
     const meRes = await request(app).get('/api/v1/auth/me');
@@ -35,7 +24,6 @@ describe('API Security & Negative Tests', () => {
   });
 
   it('rejects Razorpay webhook with missing or tampered signature', async () => {
-    const { createApp } = await import('../app.js');
     const app = createApp();
 
     const missingSig = await request(app)
@@ -53,7 +41,6 @@ describe('API Security & Negative Tests', () => {
   });
 
   it('rejects unknown fields on POST /api/v1/auth/register (Zod strict)', async () => {
-    const { createApp } = await import('../app.js');
     const app = createApp();
 
     const res = await request(app).post('/api/v1/auth/register').send({

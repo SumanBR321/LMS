@@ -78,18 +78,19 @@ enum CertificateStatus {
 }
 
 model User {
-  id              String     @id @default(uuid()) @db.Uuid
-  email           String     @unique
-  phone           String?
-  passwordHash    String
-  fullName        String
-  role            UserRole   @default(learner)
-  status          UserStatus @default(pending)
-  emailVerifiedAt DateTime?  @db.Timestamptz
-  lastLoginAt     DateTime?  @db.Timestamptz
-  avatarKey       String?
-  createdAt       DateTime   @default(now()) @db.Timestamptz
-  updatedAt       DateTime   @updatedAt @db.Timestamptz
+  id                 String     @id @default(uuid()) @db.Uuid
+  email              String     @unique
+  phone              String?
+  passwordHash       String
+  fullName           String
+  role               UserRole   @default(learner)
+  status             UserStatus @default(pending)
+  emailVerifiedAt    DateTime?  @db.Timestamptz
+  lastLoginAt        DateTime?  @db.Timestamptz
+  avatarKey          String?
+  mustChangePassword Boolean    @default(false)
+  createdAt          DateTime   @default(now()) @db.Timestamptz
+  updatedAt          DateTime   @updatedAt @db.Timestamptz
 
   refreshTokens  RefreshToken[]
   emailTokens    EmailToken[]
@@ -438,8 +439,8 @@ model Quiz {
 }
 
 model Question {
-  id          String @id @default(uuid()) @db.Uuid
-  quizId      String @db.Uuid
+  id          String  @id @default(uuid()) @db.Uuid
+  quizId      String  @db.Uuid
   prompt      String
   explanation String?
   position    Int

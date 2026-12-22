@@ -8,7 +8,7 @@ import { AppError } from './error.js';
 declare global {
   namespace Express {
     interface Request {
-      auth?: AccessTokenClaims;
+      auth?: AccessTokenClaims & { mustChangePassword: boolean };
     }
   }
 }
@@ -28,17 +28,29 @@ export async function requireAuth(req: Request, _res: Response, next: NextFuncti
     return;
   }
 
-  const user = await prisma.user.findUnique({
-    where: { id: claims.sub },
-    select: { id: true, role: true, status: true },
-  });
+  let user;
+  try {
+    user = await prisma.user.findUnique({
+      where: { id: claims.sub },
+      select: { id: true, role: true, status: true, mustChangePassword: true },
+    });
+  } catch (err) {
+    // Express 4 does not catch async rejections; without this a DB outage crashes the process.
+    next(err);
+    return;
+  }
 
   if (!user || user.status === 'suspended') {
     next(new AppError(403, 'ACCOUNT_SUSPENDED', 'Account is suspended or unavailable'));
     return;
   }
 
-  req.auth = { sub: user.id, role: user.role, sid: claims.sid };
+  req.auth = {
+    sub: user.id,
+    role: user.role,
+    sid: claims.sid,
+    mustChangePassword: user.mustChangePassword,
+  };
   next();
 }
 
@@ -50,6 +62,10 @@ export function requireRole(...allowedRoles: AccessTokenClaims['role'][]) {
     }
     if (!allowedRoles.includes(req.auth.role)) {
       next(new AppError(403, 'FORBIDDEN', 'Insufficient permissions'));
+      return;
+    }
+    if (req.auth.mustChangePassword) {
+      next(new AppError(403, 'PASSWORD_CHANGE_REQUIRED', 'Change your password to continue'));
       return;
     }
     next();

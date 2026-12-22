@@ -107,11 +107,14 @@ learningRouter.post('/lessons/:id/playback', requireAuth, requireCsrf, async (re
     const lesson = await prisma.lesson.findUnique({
       where: { id: lessonId },
       include: {
-        module: { select: { courseId: true } },
+        module: { select: { courseId: true, course: { select: { status: true, deletedAt: true } } } },
         videoAsset: true,
       },
     });
-    if (!lesson) throw new AppError(404, 'LESSON_NOT_FOUND', 'Lesson not found');
+    const course = lesson?.module.course;
+    if (!lesson || course?.status !== 'published' || course.deletedAt) {
+      throw new AppError(404, 'LESSON_NOT_FOUND', 'Lesson not found');
+    }
 
     if (!lesson.isFreePreview) {
       await assertActiveEnrollment(req.auth!.sub, lesson.module.courseId);
@@ -152,7 +155,8 @@ learningRouter.put('/lessons/:id/progress', requireAuth, requireCsrf, async (req
 
     const progress = await prisma.lessonProgress.upsert({
       where: { userId_lessonId: { userId: req.auth!.sub, lessonId } },
-      update: { watchedSeconds, lastPositionSec, status: 'in_progress' },
+      // Status is left alone so rewatching does not un-complete a lesson.
+      update: { watchedSeconds, lastPositionSec },
       create: {
         userId: req.auth!.sub,
         lessonId,
