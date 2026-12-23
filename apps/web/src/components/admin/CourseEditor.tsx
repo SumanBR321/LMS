@@ -3,16 +3,16 @@
 import * as React from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowLeft, SearchX } from 'lucide-react';
 import type { CourseStatus } from '@jaskron/shared';
 import { CategoryField } from '@/components/admin/CategoryField';
-import { CourseStatusBadge } from '@/components/admin/CourseStatusBadge';
 import { CurriculumEditor } from '@/components/admin/CurriculumEditor';
+import { BackLink, NotFoundState, Notice } from '@/components/admin/PageHeader';
+import { StatusBadge } from '@/components/admin/StatusBadge';
 import { FormAlert } from '@/components/auth/FormAlert';
 import { LoadState } from '@/components/learner/LoadState';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
-import { ConfirmDialog, EmptyState } from '@/components/ui/Feedback';
+import { ConfirmDialog } from '@/components/ui/Feedback';
 import { Checkbox, Select, Textarea } from '@/components/ui/Field';
 import { Input } from '@/components/ui/Input';
 import {
@@ -29,6 +29,7 @@ import { formatPrice, plural } from '@/lib/catalog-format';
 import { fromForm, toForm, type CourseForm } from '@/lib/course-form';
 import { LEVELS } from '@/lib/course-filters';
 import { useApi } from '@/lib/use-api';
+import { useUnsavedWarning } from '@/lib/use-unsaved-warning';
 
 const TABS = [
   { id: 'details', label: 'Details' },
@@ -47,18 +48,7 @@ export function CourseEditor({ id }: { id: string }) {
 
   if (course.error instanceof ApiError && [400, 404].includes(course.error.status)) {
     return (
-      <EmptyState
-        icon={<SearchX className="h-8 w-8" aria-hidden="true" />}
-        title="Course not found"
-        description="It may have been deleted."
-        action={
-          <Link href="/admin/courses">
-            <Button variant="primary" size="md">
-              Back to courses
-            </Button>
-          </Link>
-        }
-      />
+      <NotFoundState title="Course not found" href="/admin/courses" back="Back to courses" />
     );
   }
   if (!course.data || !categories.data || !instructors.data) {
@@ -105,12 +95,7 @@ function EditorContent({
 
   const dirty = JSON.stringify(form) !== JSON.stringify(toForm(course));
 
-  React.useEffect(() => {
-    if (!dirty) return;
-    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [dirty]);
+  useUnsavedWarning(dirty);
 
   const set = <K extends keyof CourseForm>(key: K, value: CourseForm[K]) => {
     setNotice(null);
@@ -213,16 +198,10 @@ function EditorContent({
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="min-w-0 space-y-1">
-          <Link
-            href="/admin/courses"
-            className="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-heading)]"
-          >
-            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            <span>Back to courses</span>
-          </Link>
+          <BackLink href="/admin/courses">Back to courses</BackLink>
           <div className="flex flex-wrap items-center gap-3">
             <h2 className="text-2xl font-semibold text-[var(--text-heading)]">{course.title}</h2>
-            <CourseStatusBadge status={course.status} />
+            <StatusBadge kind="course" status={course.status} />
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -257,14 +236,7 @@ function EditorContent({
       </div>
 
       {error && <FormAlert message={error} className="" />}
-      {notice && (
-        <p
-          role="status"
-          className="rounded-[var(--radius-md)] border border-[#BBF7D0] bg-[#ECFDF5] px-4 py-2.5 text-sm text-[#003D1B]"
-        >
-          {notice}
-        </p>
-      )}
+      {notice && <Notice>{notice}</Notice>}
 
       <div className="flex overflow-x-auto border-b border-[var(--border-subtle)]" role="tablist">
         {TABS.map((t) => (

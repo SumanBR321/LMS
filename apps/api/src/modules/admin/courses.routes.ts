@@ -1,44 +1,37 @@
 import { Router } from 'express';
-import { Prisma } from '@prisma/client';
+import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../../db/prisma.js';
 import { slugify, uniqueSlug } from '../../lib/slug.js';
 import { requireCsrf } from '../../middleware/auth.js';
 import { AppError } from '../../middleware/error.js';
 import { audit } from './audit.js';
+import {
+  contains,
+  explainDbError,
+  id,
+  joined,
+  optionalText,
+  pageOf,
+  paise,
+  searchSchema,
+  slug,
+  statusSchema,
+  title,
+  titleSchema,
+} from './fields.js';
 
 /** Course management. Mounted under the admin router, which requires an administrator session. */
 export const adminCoursesRouter = Router();
 adminCoursesRouter.use(requireCsrf);
 
-const id = z.string().uuid();
-const title = z.string().trim().min(2).max(200);
-const optionalText = (max: number) =>
-  z
-    .string()
-    .trim()
-    .max(max)
-    .nullable()
-    .transform((v) => v || null);
 const lines = z.array(z.string().trim().min(1).max(200)).max(20);
-const paise = z.number().int().min(0).max(1_000_000_000);
-
-const listSchema = z.object({
-  q: z.string().trim().max(100).optional(),
-  status: z.enum(['draft', 'published', 'archived']).optional(),
-  page: z.coerce.number().int().min(1).max(1000).default(1),
-  pageSize: z.coerce.number().int().min(1).max(100).default(20),
-});
+const listSchema = searchSchema.extend({ status: statusSchema.shape.status.optional() });
 
 const courseSchema = z
   .object({
     title,
-    slug: z
-      .string()
-      .trim()
-      .min(2)
-      .max(120)
-      .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, 'Use lowercase letters, numbers and single hyphens'),
+    slug,
     summary: optionalText(500),
     description: optionalText(10_000),
     categoryId: id.nullable(),
@@ -72,7 +65,6 @@ const lessonSchema = z
   .transform((l) => ({ ...l, body: l.type === 'text' ? l.body : null }));
 
 const orderSchema = z.object({ ids: z.array(id).max(500) }).strict();
-const titleSchema = z.object({ title }).strict();
 
 const modulesSelect = {
   orderBy: { position: 'asc' },
@@ -94,10 +86,6 @@ const modulesSelect = {
   },
 } satisfies Prisma.Course$modulesArgs;
 
-const activeLearners = { where: { status: { in: ['active', 'completed'] } } } satisfies {
-  where: Prisma.EnrollmentWhereInput;
-};
-
 const courseSelect = {
   id: true,
   title: true,
@@ -116,7 +104,7 @@ const courseSelect = {
   accessDays: true,
   status: true,
   updatedAt: true,
-  _count: { select: { enrollments: activeLearners } },
+  _count: { select: { enrollments: { where: joined } } },
 } satisfies Prisma.CourseSelect;
 
 function toAdminCourse(course: Prisma.CourseGetPayload<{ select: typeof courseSelect }>) {
@@ -187,19 +175,6 @@ function assertSameItems(existing: { id: string }[], ids: string[]) {
   }
 }
 
-/** Turns "already used" and "does not exist" database errors into answers an administrator can use. */
-function explainDbError(err: unknown): unknown {
-  if (err instanceof Prisma.PrismaClientKnownRequestError) {
-    if (err.code === 'P2002') {
-      return new AppError(409, 'SLUG_TAKEN', 'Another course already uses this web address');
-    }
-    if (err.code === 'P2003') {
-      return new AppError(400, 'INVALID_REFERENCE', 'The chosen category or instructor does not exist');
-    }
-  }
-  return err;
-}
-
 adminCoursesRouter.get('/categories', async (_req, res, next) => {
   try {
     const categories = await prisma.category.findMany({
@@ -252,26 +227,25 @@ adminCoursesRouter.get('/instructors', async (_req, res, next) => {
 
 adminCoursesRouter.get('/courses', async (req, res, next) => {
   try {
-    const { q, status, page, pageSize } = listSchema.parse(req.query);
+    const { q, status, ...paging } = listSchema.parse(req.query);
     const where: Prisma.CourseWhereInput = {
       deletedAt: null,
       ...(status && { status }),
-      ...(q && { title: { contains: q, mode: 'insensitive' } }),
+      ...(q && { title: contains(q) }),
     };
     const [total, courses] = await Promise.all([
       prisma.course.count({ where }),
       prisma.course.findMany({
         where,
         orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
-        skip: (page - 1) * pageSize,
-        take: pageSize,
+        ...pageOf(paging),
         select: {
           id: true,
           title: true,
           status: true,
           pricePaise: true,
           category: { select: { name: true } },
-          _count: { select: { enrollments: activeLearners } },
+          _count: { select: { enrollments: { where: joined } } },
         },
       }),
     ]);
@@ -283,8 +257,7 @@ adminCoursesRouter.get('/courses', async (req, res, next) => {
         learnerCount: _count.enrollments,
       })),
       total,
-      page,
-      pageSize,
+      ...paging,
     });
   } catch (err) {
     next(err);
@@ -361,10 +334,7 @@ adminCoursesRouter.put('/courses/:id', async (req, res, next) => {
 
 adminCoursesRouter.put('/courses/:id/status', async (req, res, next) => {
   try {
-    const { status } = z
-      .object({ status: z.enum(['draft', 'published', 'archived']) })
-      .strict()
-      .parse(req.body);
+    const { status } = statusSchema.parse(req.body);
     const course = await prisma.$transaction(async (tx) => {
       const before = await findCourse(tx, req.params.id);
       if (status === before.status) return before;

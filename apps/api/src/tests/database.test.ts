@@ -724,17 +724,20 @@ describe('Learning', () => {
   });
 });
 
+type Body = Record<string, unknown>;
+const as = (user: { id: string; role: UserRole }) => {
+  const send = (method: 'get' | 'post' | 'put' | 'delete') => (path: string, body?: Body) =>
+    request(app)[method](`/api/v1/admin${path}`)
+      .set('Cookie', cookiesFor(user))
+      .set('X-CSRF-Token', CSRF)
+      .send(body);
+  return { get: send('get'), post: send('post'), put: send('put'), delete: send('delete') };
+};
+const signInAdmin = async () => as(await createUser({ role: 'admin' }));
+const actions = async () =>
+  (await prisma.auditLog.findMany({ orderBy: { createdAt: 'asc' } })).map((l) => l.action);
+
 describe('Admin courses', () => {
-  type Body = Record<string, unknown>;
-  const as = (user: { id: string; role: UserRole }) => {
-    const send = (method: 'get' | 'post' | 'put' | 'delete') => (path: string, body?: Body) =>
-      request(app)[method](`/api/v1/admin${path}`)
-        .set('Cookie', cookiesFor(user))
-        .set('X-CSRF-Token', CSRF)
-        .send(body);
-    return { get: send('get'), post: send('post'), put: send('put'), delete: send('delete') };
-  };
-  const signInAdmin = async () => as(await createUser({ role: 'admin' }));
   const details = (over: Body = {}): Body => ({
     title: 'Edited',
     slug: 'edited',
@@ -762,8 +765,6 @@ describe('Admin courses', () => {
     ...over,
   });
   type Modules = { id: string; title: string; lessons: { id: string; title: string; body: string | null }[] }[];
-  const actions = async () =>
-    (await prisma.auditLog.findMany({ orderBy: { createdAt: 'asc' } })).map((l) => l.action);
 
   it('refuses everyone but administrators', async () => {
     const course = await createCourse();
@@ -937,6 +938,346 @@ describe('Admin courses', () => {
       await prisma.$executeRaw`ALTER TABLE "AuditLog" DROP CONSTRAINT test_block`;
     }
     expect((await prisma.course.findUniqueOrThrow({ where: { id: course.id } })).title).toBe('Course');
+  });
+});
+
+describe('Admin bundles', () => {
+  const save = (courseIds: string[], over: Body = {}): Body => ({
+    title: 'Track',
+    slug: 'track',
+    description: '',
+    pricePaise: 80000,
+    courseIds,
+    ...over,
+  });
+
+  it('creates, fills and publishes a bundle, with a log entry for each change', async () => {
+    const admin = await signInAdmin();
+    const [first, second] = [await createCourse(), await createCourse()];
+    const { id } = (await admin.post('/bundles', { title: 'Career Track' })).body.bundle;
+    expect((await admin.get(`/bundles/${id}`)).body.bundle).toMatchObject({
+      slug: 'career-track',
+      status: 'draft',
+      courses: [],
+    });
+    const publish = () => admin.put(`/bundles/${id}/status`, { status: 'published' });
+
+    expect((await publish()).body.error.code).toBe('BUNDLE_NEEDS_COURSES');
+    await admin.put(`/bundles/${id}`, save([first.id, second.id], { pricePaise: 0 }));
+    expect((await publish()).body.error.code).toBe('BUNDLE_NEEDS_PRICE');
+    await admin.put(`/bundles/${id}`, save([first.id, second.id]));
+    expect((await publish()).body.bundle.status).toBe('published');
+    expect((await request(app).get('/api/v1/bundles/track')).body.bundle.courses).toHaveLength(2);
+
+    // A bundle on sale must stay sellable, and a refused change must leave it as it was.
+    const emptied = await admin.put(`/bundles/${id}`, save([first.id]));
+    expect(emptied.body.error.code).toBe('BUNDLE_NEEDS_COURSES');
+    expect(await prisma.bundleCourse.count()).toBe(2);
+
+    expect(await actions()).toEqual([
+      'bundle.created',
+      'bundle.updated',
+      'bundle.updated',
+      'bundle.published',
+    ]);
+    const list = (await admin.get('/bundles')).body;
+    expect(list.bundles[0]).toMatchObject({ courseCount: 2, unpublishedCount: 0, soldCount: 0 });
+  });
+
+  it('rejects bad details', async () => {
+    const admin = await signInAdmin();
+    const course = await createCourse();
+    const { id } = (await admin.post('/bundles', { title: 'Bundle' })).body.bundle;
+    for (const bad of [
+      { pricePaise: -1 },
+      { slug: 'Not A Slug' },
+      { status: 'published' },
+      { courseIds: [course.id, course.id] },
+      { courseIds: [crypto.randomUUID()] },
+    ]) {
+      const res = await admin.put(`/bundles/${id}`, save([course.id], bad));
+      expect(res.status, JSON.stringify(bad)).toBe(400);
+    }
+    expect((await admin.get(`/bundles/${crypto.randomUUID()}`)).status).toBe(404);
+  });
+
+  it('deletes a bundle only while nobody has ordered it', async () => {
+    const admin = await signInAdmin();
+    const [ordered, unused] = await Promise.all(
+      ['a', 'b'].map((slug) =>
+        prisma.bundle.create({ data: { slug, title: slug, pricePaise: PRICE } }),
+      ),
+    );
+    await createOrder((await createUser()).id, ordered!.id, 'bundle');
+    expect((await admin.delete(`/bundles/${ordered!.id}`)).body.error.code).toBe('BUNDLE_HAS_ORDERS');
+    expect((await admin.delete(`/bundles/${unused!.id}`)).status).toBe(204);
+    expect(await prisma.bundle.count()).toBe(1);
+  });
+});
+
+describe('Admin students and enrollments', () => {
+  const inDays = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
+  const canLearn = async (user: { id: string; role: UserRole }, courseSlug: string) =>
+    (await request(app).get(`/api/v1/courses/${courseSlug}/learn`).set('Cookie', cookiesFor(user))).status;
+
+  it('refuses everyone but administrators', async () => {
+    const learner = await createUser();
+    const course = await createCourse();
+    const enrollment = await prisma.enrollment.create({
+      data: { userId: learner.id, courseId: course.id, status: 'revoked' },
+    });
+    const calls: ['get' | 'post' | 'put' | 'delete', string][] = [
+      ['get', '/dashboard'],
+      ['get', '/bundles'],
+      ['post', '/bundles'],
+      ['get', '/students'],
+      ['get', `/students/${learner.id}`],
+      ['put', `/students/${learner.id}/status`],
+      ['post', `/students/${learner.id}/password-reset`],
+      ['get', '/enrollments'],
+      ['post', '/enrollments'],
+      ['put', `/enrollments/${enrollment.id}`],
+      ['get', '/payments'],
+      ['get', '/payments/events'],
+      ['get', '/audit-log'],
+    ];
+    for (const [method, path] of calls) {
+      expect((await request(app)[method](`/api/v1/admin${path}`)).status, path).toBe(401);
+      expect((await as(learner)[method](path, {})).status, path).toBe(403);
+    }
+    const admin = await createUser({ role: 'admin' });
+    for (const [method, path] of calls.filter(([m]) => m !== 'get')) {
+      const noCsrf = await request(app)[method](`/api/v1/admin${path}`).set('Cookie', cookiesFor(admin));
+      expect(noCsrf.body.error.code, path).toBe('CSRF_INVALID');
+    }
+    expect(await prisma.auditLog.count()).toBe(0);
+  });
+
+  it('suspends a learner everywhere at once, and needs a reason', async () => {
+    const admin = await signInAdmin();
+    const learner = await createUser();
+    await prisma.refreshToken.create({
+      data: {
+        userId: learner.id,
+        familyId: crypto.randomUUID(),
+        tokenHash: 'hash',
+        expiresAt: new Date(inDays(1)),
+      },
+    });
+    const setStatus = (status: string, reason?: string) =>
+      admin.put(`/students/${learner.id}/status`, { status, reason });
+    const me = async () =>
+      (await request(app).get('/api/v1/auth/me').set('Cookie', cookiesFor(learner))).status;
+
+    expect((await setStatus('suspended')).status).toBe(400);
+    expect(await me()).toBe(200);
+    expect((await setStatus('suspended', 'Shared account')).body.student.status).toBe('suspended');
+    expect(await me()).toBe(403);
+    expect(await prisma.refreshToken.count({ where: { revokedAt: null } })).toBe(0);
+    expect((await admin.post(`/students/${learner.id}/password-reset`)).status).toBe(409);
+
+    expect((await setStatus('active', 'Resolved')).body.student.status).toBe('active');
+    expect(await me()).toBe(200);
+    const { history } = (await admin.get(`/students/${learner.id}`)).body;
+    expect(history.map((h: { action: string }) => h.action)).toEqual([
+      'user.activated',
+      'user.suspended',
+    ]);
+    expect(history[1].metadata.reason).toBe('Shared account');
+  });
+
+  it('does not confirm an email address by lifting a suspension', async () => {
+    const admin = await signInAdmin();
+    const learner = await createUser({ emailVerifiedAt: null });
+    await admin.put(`/students/${learner.id}/status`, { status: 'suspended', reason: 'Spam' });
+    const res = await admin.put(`/students/${learner.id}/status`, {
+      status: 'active',
+      reason: 'Mistake',
+    });
+    expect(res.body.student.status).toBe('pending');
+  });
+
+  it('cannot suspend, open or list administrators', async () => {
+    const other = await createUser({ role: 'admin' });
+    const admin = await signInAdmin();
+    const change = { status: 'suspended', reason: 'Because' };
+    expect((await admin.put(`/students/${other.id}/status`, change)).status).toBe(404);
+    expect((await admin.get(`/students/${other.id}`)).status).toBe(404);
+    expect((await admin.get('/students')).body.total).toBe(0);
+  });
+
+  it('never sends password data, and finds learners by name, email or phone', async () => {
+    const admin = await signInAdmin();
+    const learner = await createUser({ passwordHash: 'secret-hash' });
+    await prisma.user.update({
+      where: { id: learner.id },
+      data: { fullName: 'Asha Rao', phone: '+919800000001' },
+    });
+    await createUser();
+    for (const q of ['asha', learner.email.slice(0, 12), '9800000001']) {
+      const res = await admin.get(`/students?q=${encodeURIComponent(q)}`);
+      expect(res.body.students.map((s: { id: string }) => s.id), q).toEqual([learner.id]);
+    }
+    const detail = await admin.get(`/students/${learner.id}`);
+    expect(detail.text).not.toContain('secret-hash');
+    expect(detail.text).not.toMatch(/passwordHash|tokenHash/);
+  });
+
+  it('grants, revokes, restores and ends access, and logs each reason', async () => {
+    const admin = await signInAdmin();
+    const learner = await createUser();
+    const course = await createCourse();
+    await createLesson(course.id);
+    const grant = (over: Body = {}) =>
+      admin.post('/enrollments', {
+        userId: learner.id,
+        courseId: course.id,
+        expiresAt: null,
+        reason: 'Scholarship',
+        ...over,
+      });
+
+    expect((await grant({ reason: '' })).status).toBe(400);
+    expect((await grant({ expiresAt: inDays(-1) })).status).toBe(400);
+    expect((await grant({ courseId: (await createCourse('draft')).id })).status).toBe(404);
+    expect(await canLearn(learner, course.slug)).toBe(403);
+
+    const granted = await grant();
+    expect(granted.body.enrollment).toMatchObject({ source: 'admin_grant', status: 'active' });
+    expect(await canLearn(learner, course.slug)).toBe(200);
+    expect((await grant()).body.error.code).toBe('ALREADY_ENROLLED');
+
+    const path = `/enrollments/${granted.body.enrollment.id}`;
+    expect((await admin.put(path, { status: 'revoked' })).status).toBe(400);
+    await admin.put(path, { status: 'revoked', reason: 'Refunded' });
+    expect(await canLearn(learner, course.slug)).toBe(403);
+
+    await admin.put(path, { status: 'active', expiresAt: null, reason: 'Paid again' });
+    expect(await canLearn(learner, course.slug)).toBe(200);
+    const until = inDays(5);
+    const ended = await admin.put(path, { status: 'active', expiresAt: until, reason: 'Trial' });
+    expect(ended.body.enrollment.expiresAt).toBe(until);
+
+    const logs = await prisma.auditLog.findMany({ orderBy: { createdAt: 'asc' } });
+    expect(logs.map((l) => [l.action, (l.metadata as Body).reason])).toEqual([
+      ['enrollment.granted', 'Scholarship'],
+      ['enrollment.revoked', 'Refunded'],
+      ['enrollment.restored', 'Paid again'],
+      ['enrollment.end_changed', 'Trial'],
+    ]);
+    const { history } = (await admin.get(`/students/${learner.id}`)).body;
+    expect(history[0].courseTitle).toBe(course.title);
+    const shown = (await admin.get('/audit-log?area=enrollments')).body.logs[0];
+    expect(shown.target).toBe(`${learner.fullName}, ${course.title}`);
+  });
+
+  it('shows access that has run out as expired, and keeps finished courses finished', async () => {
+    const admin = await signInAdmin();
+    const learner = await createUser();
+    const course = await createCourse();
+    const enrollment = await prisma.enrollment.create({
+      data: {
+        userId: learner.id,
+        courseId: course.id,
+        status: 'completed',
+        completedAt: new Date(),
+        expiresAt: new Date(inDays(-1)),
+      },
+    });
+    const total = async (status: string) =>
+      (await admin.get(`/enrollments?status=${status}`)).body.total;
+    expect(await total('expired')).toBe(1);
+    expect(await total('completed')).toBe(0);
+    expect((await admin.get('/enrollments')).body.enrollments[0].status).toBe('expired');
+
+    await admin.put(`/enrollments/${enrollment.id}`, {
+      status: 'active',
+      expiresAt: null,
+      reason: 'Extended',
+    });
+    expect(await total('completed')).toBe(1);
+  });
+
+  it('counts progress over required lessons only', async () => {
+    const admin = await signInAdmin();
+    const [learner, other] = [await createUser(), await createUser()];
+    const course = await createCourse();
+    const lessons = [await createLesson(course.id), await createLesson(course.id), await createLesson(course.id)];
+    await prisma.lesson.update({ where: { id: lessons[2]!.id }, data: { isRequired: false } });
+    for (const user of [learner, other]) {
+      await prisma.enrollment.create({ data: { userId: user.id, courseId: course.id } });
+    }
+    for (const lesson of [lessons[0]!, lessons[2]!]) {
+      await prisma.lessonProgress.create({
+        data: { userId: learner.id, lessonId: lesson.id, status: 'completed' },
+      });
+    }
+    const progress = async (id: string) =>
+      (await admin.get(`/students/${id}`)).body.enrollments[0].progressPct;
+    expect(await progress(learner.id)).toBe(50);
+    expect(await progress(other.id)).toBe(0);
+  });
+});
+
+describe('Admin dashboard, payments and audit log', () => {
+  it('adds up paid orders only, and lists what needs attention', async () => {
+    const admin = await signInAdmin();
+    const { user, course, rzp } = await orderFixture();
+    await createOrder(user.id, course.id);
+    await sendWebhook(rzp, { paymentId: 'pay_ok' });
+    await sendWebhook('order_unknown', { paymentId: 'pay_lost' });
+
+    const dashboard = (await admin.get('/dashboard?days=7')).body;
+    expect(dashboard).toMatchObject({
+      totals: { learners: 1, courses: 1, bundles: 0, revenuePaise: Number(PRICE) },
+      period: { newLearners: 1, revenuePaise: Number(PRICE) },
+      enrollmentsPerCourse: [{ title: 'Course', count: 1 }],
+      paymentsToReview: 1,
+    });
+    expect(dashboard.enrollmentsPerDay).toHaveLength(7);
+    expect(dashboard.enrollmentsPerDay[6].count).toBe(1);
+    expect(dashboard.recentOrders).toHaveLength(1);
+    expect((await admin.get('/dashboard?days=5')).status).toBe(400);
+
+    expect((await admin.get('/payments')).body.total).toBe(2);
+    const [paid] = (await admin.get('/payments?q=pay_ok')).body.orders;
+    expect(paid).toMatchObject({
+      status: 'paid',
+      items: ['Course'],
+      learner: { id: user.id },
+      payments: [{ razorpayPaymentId: 'pay_ok', method: 'upi', amountPaise: Number(PRICE) }],
+    });
+  });
+
+  it('shows payment messages without their full contents', async () => {
+    const admin = await signInAdmin();
+    await sendWebhook('order_unknown', { paymentId: 'pay_lost' });
+    const res = await admin.get('/payments/events?status=failed');
+    expect(res.body.events[0]).toMatchObject({
+      error: 'Order not found',
+      razorpayOrderId: 'order_unknown',
+      razorpayPaymentId: 'pay_lost',
+    });
+    expect(res.body.events[0]).not.toHaveProperty('payload');
+  });
+
+  it('names what each audit entry was about, and offers no way to change one', async () => {
+    const admin = await signInAdmin();
+    const course = await createCourse('draft');
+    await admin.post(`/courses/${course.id}/modules`, { title: 'Basics' });
+    const { id } = (await admin.post('/bundles', { title: 'Short lived' })).body.bundle;
+    await admin.delete(`/bundles/${id}`);
+
+    const { logs, total } = (await admin.get('/audit-log')).body;
+    expect(total).toBe(3);
+    expect(logs.map((l: { target: string }) => l.target)).toEqual([
+      'Short lived',
+      'Short lived',
+      'Basics, Course',
+    ]);
+    expect((await admin.get('/audit-log?area=bundles')).body.total).toBe(2);
+    expect((await admin.delete(`/audit-log/${logs[0].id}`)).status).toBe(404);
+    expect((await admin.put(`/audit-log/${logs[0].id}`, {})).status).toBe(404);
   });
 });
 

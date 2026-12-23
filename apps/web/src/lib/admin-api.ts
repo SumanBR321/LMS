@@ -1,4 +1,4 @@
-import type { CourseStatus } from '@jaskron/shared';
+import type { CourseStatus, EnrollmentStatus } from '@jaskron/shared';
 import { ApiError, apiClient } from '@/lib/api-client';
 import { authErrorMessage } from '@/lib/auth-api';
 import type { CatalogLesson } from '@/lib/catalog';
@@ -10,13 +10,6 @@ export interface AdminCourseRow {
   pricePaise: number;
   categoryName: string | null;
   learnerCount: number;
-}
-
-export interface AdminCoursePage {
-  courses: AdminCourseRow[];
-  total: number;
-  page: number;
-  pageSize: number;
 }
 
 /** The fields the editor saves together. */
@@ -66,6 +59,139 @@ export interface Option {
   name: string;
 }
 
+export interface AdminBundleRow {
+  id: string;
+  title: string;
+  status: CourseStatus;
+  pricePaise: number;
+  courseCount: number;
+  unpublishedCount: number;
+  soldCount: number;
+}
+
+export type BundleCourse = Pick<AdminCourseRow, 'id' | 'title' | 'status' | 'pricePaise'>;
+
+export interface AdminBundle {
+  id: string;
+  title: string;
+  slug: string;
+  description: string | null;
+  pricePaise: number;
+  status: CourseStatus;
+  courses: BundleCourse[];
+}
+
+export interface BundleDetails {
+  title: string;
+  slug: string;
+  description: string | null;
+  pricePaise: number;
+  courseIds: string[];
+}
+
+export type StudentStatus = 'pending' | 'active' | 'suspended';
+
+export interface AdminStudentRow {
+  id: string;
+  fullName: string;
+  email: string;
+  status: StudentStatus;
+  createdAt: string;
+  lastLoginAt: string | null;
+  courseCount: number;
+}
+
+export interface Learner {
+  id: string;
+  fullName: string;
+  email: string;
+}
+
+export interface AdminEnrollment {
+  id: string;
+  source: 'purchase' | 'bundle' | 'admin_grant' | 'free';
+  status: EnrollmentStatus;
+  enrolledAt: string;
+  expiresAt: string | null;
+  progressPct: number;
+  learner: Learner;
+  course: { id: string; title: string; status: CourseStatus };
+}
+
+export type OrderStatus =
+  | 'created'
+  | 'pending'
+  | 'paid'
+  | 'failed'
+  | 'refunded'
+  | 'partially_refunded';
+
+export interface AdminOrder {
+  id: string;
+  status: OrderStatus;
+  totalPaise: number;
+  razorpayOrderId: string | null;
+  createdAt: string;
+  learner: Learner;
+  items: string[];
+  payments: {
+    razorpayPaymentId: string;
+    method: string | null;
+    amountPaise: number;
+    capturedAt: string | null;
+  }[];
+}
+
+export interface PaymentEvent {
+  id: string;
+  eventId: string;
+  eventType: string;
+  status: 'received' | 'processed' | 'failed' | 'ignored';
+  error: string | null;
+  createdAt: string;
+  razorpayOrderId: string | null;
+  razorpayPaymentId: string | null;
+}
+
+export type AuditMetadata = Record<string, unknown>;
+
+export interface AuditEntry {
+  id: string;
+  action: string;
+  target: string | null;
+  metadata: AuditMetadata;
+  ip: string | null;
+  createdAt: string;
+  actor: { fullName: string; email: string } | null;
+}
+
+export interface AdminStudent {
+  student: Omit<AdminStudentRow, 'courseCount'> & {
+    phone: string | null;
+    emailVerifiedAt: string | null;
+  };
+  enrollments: AdminEnrollment[];
+  orders: AdminOrder[];
+  history: {
+    id: string;
+    action: string;
+    metadata: AuditMetadata;
+    createdAt: string;
+    actorName: string | null;
+    courseTitle: string | null;
+  }[];
+}
+
+export interface AdminDashboard {
+  days: number;
+  totals: { learners: number; courses: number; bundles: number; revenuePaise: number };
+  period: { newLearners: number; revenuePaise: number };
+  enrollmentsPerDay: { day: string; count: number }[];
+  enrollmentsPerCourse: { title: string; count: number }[];
+  recentOrders: AdminOrder[];
+  paymentsToReview: number;
+}
+
 const send = <T>(method: 'POST' | 'PUT' | 'DELETE', path: string, body?: object) =>
   apiClient<T>(`/admin${path}`, { method, body: body && JSON.stringify(body) });
 
@@ -98,7 +224,33 @@ export const deleteLesson = (id: string) => curriculum('DELETE', `/lessons/${id}
 export const orderLessons = (moduleId: string, ids: string[]) =>
   curriculum('PUT', `/modules/${moduleId}/lessons/order`, { ids });
 
-const fieldLabels: Record<string, string> = {
+export const createBundle = (title: string) =>
+  send<{ bundle: { id: string } }>('POST', '/bundles', { title }).then((res) => res.bundle.id);
+export const saveBundle = (id: string, details: BundleDetails) =>
+  send<{ bundle: AdminBundle }>('PUT', `/bundles/${id}`, details).then((res) => res.bundle);
+export const setBundleStatus = (id: string, status: CourseStatus) =>
+  send<{ bundle: AdminBundle }>('PUT', `/bundles/${id}/status`, { status }).then((res) => res.bundle);
+export const deleteBundle = (id: string) => send<void>('DELETE', `/bundles/${id}`);
+
+export const setStudentStatus = (id: string, status: 'active' | 'suspended', reason: string) =>
+  send<void>('PUT', `/students/${id}/status`, { status, reason });
+export const sendPasswordReset = (id: string) =>
+  send<void>('POST', `/students/${id}/password-reset`);
+
+export const grantAccess = (input: {
+  userId: string;
+  courseId: string;
+  expiresAt: string | null;
+  reason: string;
+}) => send<void>('POST', '/enrollments', input);
+export const changeEnrollment = (
+  id: string,
+  change:
+    | { status: 'active'; expiresAt: string | null; reason: string }
+    | { status: 'revoked'; reason: string },
+) => send<void>('PUT', `/enrollments/${id}`, change);
+
+export const fieldLabels: Record<string, string> = {
   title: 'Title',
   name: 'Name',
   slug: 'Web address',
@@ -112,6 +264,10 @@ const fieldLabels: Record<string, string> = {
   accessDays: 'Days of access',
   durationSec: 'Length',
   body: 'Lesson text',
+  courseIds: 'Courses',
+  courses: 'Courses',
+  reason: 'Reason',
+  expiresAt: 'Access ends',
 };
 
 /** Names the fields the API refused, so an administrator knows what to correct. */

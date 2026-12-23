@@ -5,6 +5,7 @@ A learning platform for JASKRON Technologies. Learners browse courses and bundle
 - [Current status](#current-status)
 - [Run it on your computer](#run-it-on-your-computer)
 - [Add a course](#add-a-course)
+- [Manage bundles, students and payments](#manage-bundles-students-and-payments)
 - [Everyday commands](#everyday-commands)
 - [Settings](#settings)
 - [How it works](#how-it-works)
@@ -23,9 +24,9 @@ The platform is still being built and is **not ready for real customers**.
 | Free courses, learner dashboard, My Courses, progress, live sessions, certificates list | Working from website to database |
 | Course player | Lessons, progress and completion work. Text lessons show their text; videos, documents, quizzes and assignments show "not available yet" |
 | Admin: courses, categories, modules and lessons | Working from website to database. Text lessons only: videos and files cannot be uploaded yet |
-| Assignments, assessments, resources, orders and the other admin pages | Only open to the right signed-in user, but their content is still sample data |
+| Admin: dashboard, bundles, students, enrollments, payments, audit log | Working from website to database. Refunds are made in Razorpay, not here |
+| Assignments, assessments, resources, a learner's own orders, and the admin pages for coupons, content library, reports, certificates, announcements and settings | Only open to the right signed-in user, but their content is still sample data |
 | Checkout page | Shows the real item and price, but the payment itself is a demo |
-| Orders, and the admin API for students, enrollments and payments | Built, but not connected to the website pages yet |
 | Payment confirmation from Razorpay (webhook) | Built and tested |
 | Creating the order with Razorpay | Not built: order IDs are placeholders, so no payment can be taken |
 | Video playback, file uploads, certificate PDFs | Not built: video access tokens are placeholders |
@@ -105,6 +106,15 @@ npm run db:seed:sample
 
 Unpublishing or archiving a course also closes it for learners who have already joined. Courses that learners have joined cannot be deleted.
 
+## Manage bundles, students and payments
+
+- **Bundles:** create one under **Bundles**, add at least two published courses, set a price above zero, then **Publish**. Bundles that have been ordered can be archived but not deleted.
+- **Give or remove access:** use **Enrollments**, or open the student. A last day of access is optional. Every change asks for a reason, which only administrators see.
+- **Suspend a student:** open them under **Students**. They are logged out everywhere at once and cannot log in until you activate the account again.
+- **Refund a payment:** refund it in the Razorpay dashboard, then remove the student's access under **Enrollments**. The order keeps showing as paid here.
+- **Payments that need review:** the dashboard shows a warning. Open **Payments**, then **Messages from Razorpay**, and look the payment up in the Razorpay dashboard. If it is genuine, give the student access under **Enrollments**.
+- **Who changed what:** see **Audit Log**.
+
 ## Everyday commands
 
 | Command | What it does |
@@ -158,7 +168,7 @@ Anything starting with `NEXT_PUBLIC_` is visible to visitors, so never put a sec
 
 Rules to keep when changing the code:
 
-- **Only Razorpay's signed webhook unlocks a paid course.** The "payment successful" page in the browser never does, because a visitor could fake it. Free courses can be joined directly; the server checks that the price really is zero.
+- **Only Razorpay's signed webhook unlocks a paid course.** The "payment successful" page in the browser never does, because a visitor could fake it. Free courses can be joined directly; the server checks that the price really is zero. Administrators can give access by hand, which is logged with a reason.
 - **The server decides every price.** Money is stored in whole paise, never decimals.
 - **Login tokens stay in HttpOnly cookies**, never in browser storage.
 - **Every admin change is written to the audit log.**
@@ -190,7 +200,7 @@ Finish the items under [Current status](#current-status) first.
 
 - **Course and price changes** appear on the public pages within about a minute, five at most. The price charged always comes from the database.
 - **Backups:** practise restoring one before launch and a few times a year.
-- **Payments needing attention:** a payment that does not match its order is not applied automatically. Look for `Razorpay webhook needs manual review` in the API logs, or rows with status `failed` in the `WebhookEvent` table.
+- **Payments needing attention:** a payment that does not match its order is not applied automatically. The admin dashboard shows a warning, and **Payments**, **Messages from Razorpay** says why. The API log also has `Razorpay webhook needs manual review`.
 - **Updates:** run `npm audit` monthly, update, then run the tests.
 - **A leaked secret:** replace it at once and restart the API. Changing `JWT_ACCESS_SECRET` or `REFRESH_TOKEN_PEPPER` signs everyone out, and changing `REFRESH_TOKEN_PEPPER` also cancels unused email links.
 - **When someone leaves:** remove them from every account above and replace the secrets they could see.

@@ -1,54 +1,88 @@
+'use client';
+
+import { ShieldAlert } from 'lucide-react';
+import { formatIstDateTime } from '@jaskron/shared';
+import { ListView, type Column } from '@/components/admin/ListView';
+import { PageHeader } from '@/components/admin/PageHeader';
 import { DashboardShell } from '@/components/layout/DashboardShell';
+import type { AuditEntry } from '@/lib/admin-api';
 import { ADMIN_NAV_ITEMS } from '@/lib/admin-nav';
-import { Card } from '@/components/ui/Card';
-import { ADMIN_AUDIT_LOGS } from '@/lib/mock-admin';
+import { auditAction, auditDetails } from '@/lib/audit-format';
+import { useList } from '@/lib/use-list';
+
+const columns: Column<AuditEntry>[] = [
+  {
+    header: 'Time and IP address',
+    nowrap: true,
+    cell: (l) => (
+      <>
+        <span className="block">{formatIstDateTime(l.createdAt)}</span>
+        <span className="block font-mono text-xs text-[var(--text-muted)]">{l.ip}</span>
+      </>
+    ),
+  },
+  {
+    header: 'Administrator',
+    cell: (l) => (
+      <>
+        <span className="block text-[var(--text-heading)]">{l.actor?.fullName ?? 'Deleted'}</span>
+        <span className="block text-xs text-[var(--text-muted)]">{l.actor?.email}</span>
+      </>
+    ),
+  },
+  {
+    header: 'Change',
+    cell: (l) => (
+      <>
+        <span className="block font-semibold text-[var(--text-heading)]">
+          {auditAction(l.action)}
+        </span>
+        <span className="block">{l.target}</span>
+      </>
+    ),
+  },
+  {
+    header: 'Details',
+    cell: (l) =>
+      auditDetails(l.metadata).map((line) => (
+        <span key={line} className="block break-words">
+          {line}
+        </span>
+      )),
+  },
+];
 
 export default function AdminAuditLogPage() {
+  const list = useList<AuditEntry>('/admin/audit-log', 'logs');
   return (
-    <DashboardShell
-      title="Audit Log"
-      navItems={ADMIN_NAV_ITEMS}
-    >
+    <DashboardShell title="Audit Log" navItems={ADMIN_NAV_ITEMS}>
       <div className="space-y-6">
-        <div>
-          <h2 className="text-2xl font-semibold text-[var(--text-heading)]">Audit Log</h2>
-          <p className="mt-1 text-sm text-[var(--text-secondary)]">
-            Read-only, append-only record of sensitive administrative and financial actions.
-          </p>
-        </div>
-
-        <Card flush className="overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-left text-sm">
-              <thead>
-                <tr className="border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-xs font-semibold text-[var(--text-secondary)]">
-                  <th className="px-5 py-3">Timestamp</th>
-                  <th className="px-5 py-3">Actor</th>
-                  <th className="px-5 py-3">Action</th>
-                  <th className="px-5 py-3">Target</th>
-                  <th className="px-5 py-3">IP</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--border-subtle)]">
-                {ADMIN_AUDIT_LOGS.map((log) => (
-                  <tr key={log.id} className="hover:bg-[var(--bg-subtle)]">
-                    <td className="px-5 py-3.5 text-xs text-[var(--text-secondary)]">
-                      {log.timestamp}
-                    </td>
-                    <td className="px-5 py-3.5 text-[var(--text-body)]">{log.actor}</td>
-                    <td className="px-5 py-3.5 font-mono text-xs font-semibold text-[var(--text-heading)]">
-                      {log.action}
-                    </td>
-                    <td className="px-5 py-3.5 text-[var(--text-body)]">{log.target}</td>
-                    <td className="px-5 py-3.5 font-mono text-xs text-[var(--text-muted)]">
-                      {log.ip}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </Card>
+        <PageHeader
+          title="Audit Log"
+          description="Every change an administrator makes. Entries cannot be edited or deleted here."
+        />
+        <ListView
+          list={list}
+          columns={columns}
+          filters={[
+            {
+              name: 'area',
+              label: 'Filter by area',
+              options: [
+                ['', 'All areas'],
+                ['students', 'Students'],
+                ['enrollments', 'Enrollments'],
+                ['courses', 'Courses'],
+                ['bundles', 'Bundles'],
+              ],
+            },
+          ]}
+          empty={{
+            icon: <ShieldAlert className="h-8 w-8" aria-hidden="true" />,
+            title: 'Nothing recorded yet',
+            description: 'Changes appear here as soon as an administrator makes one.',
+          }}
+        />
       </div>
     </DashboardShell>
   );
