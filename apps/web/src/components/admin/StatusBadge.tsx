@@ -26,6 +26,13 @@ const styles = {
     refunded: ['neutral', 'Refunded'],
     partially_refunded: ['neutral', 'Partly refunded'],
   },
+  coupon: {
+    active: ['success', 'Active'],
+    scheduled: ['info', 'Not started'],
+    used_up: ['warning', 'Used up'],
+    ended: ['neutral', 'Ended'],
+    off: ['neutral', 'Off'],
+  },
   event: {
     received: ['warning', 'Waiting'],
     processed: ['success', 'Applied'],

@@ -171,12 +171,13 @@ const AREAS = {
   enrollments: ['enrollment'],
   courses: ['course', 'module', 'lesson', 'category'],
   bundles: ['bundle'],
+  coupons: ['coupon'],
 };
 
 adminRecordsRouter.get('/audit-log', async (req, res, next) => {
   try {
     const { area, ...paging } = pageSchema
-      .extend({ area: z.enum(['students', 'enrollments', 'courses', 'bundles']).optional() })
+      .extend({ area: z.enum(['students', 'enrollments', 'courses', 'bundles', 'coupons']).optional() })
       .parse(req.query);
     const where: Prisma.AuditLogWhereInput = area ? { entityType: { in: AREAS[area] } } : {};
     const [total, logs] = await Promise.all([

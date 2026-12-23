@@ -24,9 +24,9 @@ The platform is still being built and is **not ready for real customers**.
 | Free courses, learner dashboard, My Courses, progress, live sessions, certificates list | Working from website to database |
 | Course player | Lessons, progress and completion work. Text lessons show their text; videos, documents, quizzes and assignments show "not available yet" |
 | Admin: courses, categories, modules and lessons | Working from website to database. Text lessons only: videos and files cannot be uploaded yet |
-| Admin: dashboard, bundles, students, enrollments, payments, audit log | Working from website to database. Refunds are made in Razorpay, not here |
-| Assignments, assessments, resources, a learner's own orders, and the admin pages for coupons, content library, reports, certificates, announcements and settings | Only open to the right signed-in user, but their content is still sample data |
-| Checkout page | Shows the real item and price, but the payment itself is a demo |
+| Admin: dashboard, bundles, coupons, students, enrollments, payments, reports, audit log | Working from website to database. Refunds are made in Razorpay, not here |
+| Assignments, assessments, resources, a learner's own orders, and the admin pages for content library, certificates, announcements and settings | Only open to the right signed-in user, but their content is still sample data |
+| Checkout page | Shows the real item and price and checks coupons, but the payment itself is a demo |
 | Payment confirmation from Razorpay (webhook) | Built and tested |
 | Creating the order with Razorpay | Not built: order IDs are placeholders, so no payment can be taken |
 | Video playback, file uploads, certificate PDFs | Not built: video access tokens are placeholders |
@@ -109,6 +109,8 @@ Unpublishing or archiving a course also closes it for learners who have already 
 ## Manage bundles, students and payments
 
 - **Bundles:** create one under **Bundles**, add at least two published courses, set a price above zero, then **Publish**. Bundles that have been ordered can be archived but not deleted.
+- **Coupons:** create one under **Coupons**, as a percentage or an amount off. You can limit the dates, the number of uses, and which courses or bundles it works for. A code cannot be renamed, and once it is part of an order it can only be turned off. An unpaid order holds its use of the coupon for 30 minutes.
+- **Reports:** choose a period under **Reports** to see revenue over time, sales per course and bundle, and how many students finished. **Export CSV** saves the table for Excel or Google Sheets. Days follow Indian time.
 - **Give or remove access:** use **Enrollments**, or open the student. A last day of access is optional. Every change asks for a reason, which only administrators see.
 - **Suspend a student:** open them under **Students**. They are logged out everywhere at once and cannot log in until you activate the account again.
 - **Refund a payment:** refund it in the Razorpay dashboard, then remove the student's access under **Enrollments**. The order keeps showing as paid here.

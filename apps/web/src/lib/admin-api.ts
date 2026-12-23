@@ -153,6 +153,57 @@ export interface PaymentEvent {
   razorpayPaymentId: string | null;
 }
 
+export interface CouponDetails {
+  type: 'percent' | 'flat';
+  /** Whole percent, or paise off. */
+  value: number;
+  maxRedemptions: number | null;
+  perUserLimit: number;
+  validFrom: string | null;
+  validTo: string | null;
+  minAmountPaise: number | null;
+  active: boolean;
+}
+
+export interface AdminCoupon extends CouponDetails {
+  id: string;
+  code: string;
+  /** Empty when it works for everything. */
+  items: { id: string; title: string }[];
+  usedCount: number;
+}
+
+export type CouponInput = CouponDetails & { itemIds: string[] };
+
+export interface TimelineRow {
+  period: string;
+  orders: number;
+  revenuePaise: number;
+  discountPaise: number;
+  enrollments: number;
+  newLearners: number;
+}
+
+export interface SalesRow {
+  id: string;
+  type: 'course' | 'bundle';
+  title: string;
+  orders: number;
+  revenuePaise: number;
+  discountPaise: number;
+}
+
+export interface CourseReportRow {
+  id: string;
+  title: string;
+  purchase: number;
+  bundle: number;
+  free: number;
+  granted: number;
+  joined: number;
+  completed: number;
+}
+
 export type AuditMetadata = Record<string, unknown>;
 
 export interface AuditEntry {
@@ -250,6 +301,12 @@ export const changeEnrollment = (
     | { status: 'revoked'; reason: string },
 ) => send<void>('PUT', `/enrollments/${id}`, change);
 
+export const createCoupon = (input: CouponInput & { code: string }) =>
+  send<void>('POST', '/coupons', input);
+export const saveCoupon = (id: string, input: CouponInput) =>
+  send<void>('PUT', `/coupons/${id}`, input);
+export const deleteCoupon = (id: string) => send<void>('DELETE', `/coupons/${id}`);
+
 export const fieldLabels: Record<string, string> = {
   title: 'Title',
   name: 'Name',
@@ -268,6 +325,16 @@ export const fieldLabels: Record<string, string> = {
   courses: 'Courses',
   reason: 'Reason',
   expiresAt: 'Access ends',
+  code: 'Code',
+  type: 'Kind of discount',
+  value: 'Discount',
+  maxRedemptions: 'Total uses',
+  perUserLimit: 'Uses per student',
+  validFrom: 'First day',
+  validTo: 'Last day',
+  minAmountPaise: 'Smallest order',
+  itemIds: 'Courses and bundles',
+  active: 'On or off',
 };
 
 /** Names the fields the API refused, so an administrator knows what to correct. */

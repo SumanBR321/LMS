@@ -35,3 +35,17 @@ export function formatIstDateTime(isoUtc: string | Date): string {
     hour12: true,
   }).format(date);
 }
+
+/**
+ * Rows as a CSV file for Excel or Google Sheets. Text that a spreadsheet would run as a formula is
+ * defused with a leading apostrophe (SECURITY-RULES.md F-10).
+ */
+export function toCsv(rows: (string | number)[][]): string {
+  const cell = (value: string | number) => {
+    if (typeof value === 'number') return String(value);
+    const safe = /^\s*[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+    return `"${safe.replace(/"/g, '""')}"`;
+  };
+  // The first character tells Excel that the file is UTF-8.
+  return `\uFEFF${rows.map((row) => row.map(cell).join(',')).join('\r\n')}\r\n`;
+}

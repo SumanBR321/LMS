@@ -1,12 +1,15 @@
 import crypto from 'node:crypto';
 import { Router } from 'express';
+import type { Order, Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../../db/prisma.js';
 import { env } from '../../config/env.js';
 import { requireAuth, requireCsrf } from '../../middleware/auth.js';
 import { AppError } from '../../middleware/error.js';
+import { checkoutLimiter } from '../../middleware/rateLimit.js';
 import { availableBundle } from '../catalog/catalog.routes.js';
 import { hasAccess } from '../learning/enrollment.service.js';
+import { applyCoupon } from './coupon.service.js';
 
 export const commerceRouter = Router();
 
@@ -18,7 +21,72 @@ const createOrderSchema = z
   })
   .strict();
 
-commerceRouter.post('/orders', requireAuth, requireCsrf, async (req, res, next) => {
+const itemSchema = createOrderSchema.pick({ itemType: true, itemId: true });
+
+/** The current price, from the database only (SECURITY-RULES.md Part C-1). */
+async function getPrice(
+  tx: Prisma.TransactionClient,
+  itemType: 'course' | 'bundle',
+  itemId: string,
+): Promise<bigint> {
+  const select = { pricePaise: true };
+  if (itemType === 'course') {
+    const course = await tx.course.findFirst({
+      where: { id: itemId, status: 'published', deletedAt: null },
+      select,
+    });
+    if (!course) throw new AppError(404, 'COURSE_NOT_FOUND', 'Course not found');
+    return course.pricePaise;
+  }
+  const bundle = await tx.bundle.findFirst({ where: { id: itemId, ...availableBundle }, select });
+  if (!bundle) throw new AppError(404, 'BUNDLE_NOT_FOUND', 'Bundle not found');
+  return bundle.pricePaise;
+}
+
+/** What the browser needs to open Razorpay for an order. */
+const toCheckout = (order: Order) => ({
+  id: order.id,
+  status: order.status,
+  totalPaise: Number(order.totalPaise),
+  razorpayOrderId: order.razorpayOrderId,
+  keyId: env.RAZORPAY_KEY_ID,
+});
+
+/** Shows what a coupon would take off. Creating the order checks everything again. */
+commerceRouter.post(
+  '/coupons/validate',
+  requireAuth,
+  requireCsrf,
+  checkoutLimiter,
+  async (req, res, next) => {
+    try {
+      const { itemType, itemId, code } = itemSchema
+        .extend({ code: z.string().trim().min(1).max(40) })
+        .strict()
+        .parse(req.body);
+      const quote = await prisma.$transaction(async (tx) => {
+        const subtotalPaise = await getPrice(tx, itemType, itemId);
+        const coupon = await applyCoupon(tx, {
+          code,
+          userId: req.auth!.sub,
+          itemId,
+          subtotalPaise,
+        });
+        return {
+          code: coupon.code,
+          subtotalPaise: Number(subtotalPaise),
+          discountPaise: Number(coupon.discountPaise),
+          totalPaise: Number(subtotalPaise - coupon.discountPaise),
+        };
+      });
+      res.status(200).json({ quote });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+commerceRouter.post('/orders', requireAuth, requireCsrf, checkoutLimiter, async (req, res, next) => {
   try {
     const idempotencyKey = req.header('idempotency-key');
     if (!idempotencyKey || idempotencyKey.length > 100) {
@@ -36,107 +104,56 @@ commerceRouter.post('/orders', requireAuth, requireCsrf, async (req, res, next) 
       throw new AppError(403, 'EMAIL_NOT_VERIFIED', 'Verify your email before buying a course');
     }
 
-    const existing = await prisma.order.findUnique({
-      where: { userId_idempotencyKey: { userId, idempotencyKey } },
-    });
+    const key = { userId_idempotencyKey: { userId, idempotencyKey } };
+    const existing = await prisma.order.findUnique({ where: key });
     if (existing) {
-      res.status(200).json({
-        order: {
-          id: existing.id,
-          status: existing.status,
-          totalPaise: Number(existing.totalPaise),
-          razorpayOrderId: existing.razorpayOrderId,
-          keyId: env.RAZORPAY_KEY_ID,
-        },
-      });
+      res.status(200).json({ order: toCheckout(existing) });
       return;
     }
 
-    // Server-side price lookup only (SECURITY-RULES.md Part C-1)
-    let subtotalPaise: bigint;
-    if (input.itemType === 'course') {
-      const course = await prisma.course.findFirst({
-        where: { id: input.itemId, status: 'published', deletedAt: null },
-        select: { pricePaise: true },
-      });
-      if (!course) throw new AppError(404, 'COURSE_NOT_FOUND', 'Course not found');
+    const { itemType, itemId } = input;
+    if (itemType === 'course') {
       const owned = await prisma.enrollment.findUnique({
-        where: { userId_courseId: { userId, courseId: input.itemId } },
+        where: { userId_courseId: { userId, courseId: itemId } },
       });
       if (hasAccess(owned)) {
         throw new AppError(409, 'ALREADY_ENROLLED', 'You already have this course');
       }
-      subtotalPaise = course.pricePaise;
-    } else {
-      const bundle = await prisma.bundle.findFirst({
-        where: { id: input.itemId, ...availableBundle },
-        select: { pricePaise: true },
-      });
-      if (!bundle) throw new AppError(404, 'BUNDLE_NOT_FOUND', 'Bundle not found');
-      subtotalPaise = bundle.pricePaise;
     }
 
-    let discountPaise = 0n;
-    let couponId: string | null = null;
-    if (input.couponCode) {
-      const coupon = await prisma.coupon.findUnique({
-        where: { code: input.couponCode.toUpperCase() },
-      });
-      const now = new Date();
-      if (
-        !coupon ||
-        !coupon.active ||
-        (coupon.validFrom && coupon.validFrom > now) ||
-        (coupon.validTo && coupon.validTo < now)
-      ) {
-        throw new AppError(400, 'INVALID_COUPON', 'Coupon is invalid or expired');
+    // One transaction, so the coupon stays locked until this order counts towards its limits.
+    const order = await prisma.$transaction(async (tx) => {
+      const subtotalPaise = await getPrice(tx, itemType, itemId);
+      const coupon = input.couponCode
+        ? await applyCoupon(tx, { code: input.couponCode, userId, itemId, subtotalPaise })
+        : null;
+      const discountPaise = coupon?.discountPaise ?? 0n;
+      const totalPaise = subtotalPaise - discountPaise;
+      if (totalPaise <= 0n) {
+        // No payment means no webhook, and only the webhook may mark an order paid (PRD-1).
+        throw new AppError(400, 'ZERO_TOTAL_UNSUPPORTED', 'This order cannot be checked out online');
       }
-      couponId = coupon.id;
-      if (coupon.type === 'percent') {
-        discountPaise = (subtotalPaise * BigInt(coupon.value)) / 100n;
-      } else {
-        discountPaise = BigInt(coupon.value) * 100n;
-      }
-      if (discountPaise > subtotalPaise) discountPaise = subtotalPaise;
-    }
-
-    const totalPaise = subtotalPaise - discountPaise;
-    if (totalPaise <= 0n) {
-      // No payment means no webhook, and only the webhook may mark an order paid (PRD-1).
-      throw new AppError(400, 'ZERO_TOTAL_UNSUPPORTED', 'This order cannot be checked out online');
-    }
-    const razorpayOrderId = `order_rzp_${crypto.randomBytes(8).toString('hex')}`;
-
-    const order = await prisma.order.create({
-      data: {
-        userId,
-        status: 'created',
-        subtotalPaise,
-        discountPaise,
-        taxPaise: 0n,
-        totalPaise,
-        couponId,
-        razorpayOrderId,
-        idempotencyKey,
-        items: {
-          create: {
-            itemType: input.itemType,
-            itemId: input.itemId,
-            pricePaise: subtotalPaise,
-          },
+      // Two clicks at once: the second one waits here, then finds the first one's order.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`${userId} ${idempotencyKey}`}))`;
+      const twin = await tx.order.findUnique({ where: key });
+      if (twin) return twin;
+      return tx.order.create({
+        data: {
+          userId,
+          status: 'created',
+          subtotalPaise,
+          discountPaise,
+          taxPaise: 0n,
+          totalPaise,
+          couponId: coupon?.id ?? null,
+          razorpayOrderId: `order_rzp_${crypto.randomBytes(8).toString('hex')}`,
+          idempotencyKey,
+          items: { create: { itemType, itemId, pricePaise: subtotalPaise } },
         },
-      },
+      });
     });
 
-    res.status(201).json({
-      order: {
-        id: order.id,
-        status: order.status,
-        totalPaise: Number(order.totalPaise),
-        razorpayOrderId: order.razorpayOrderId,
-        keyId: env.RAZORPAY_KEY_ID,
-      },
-    });
+    res.status(201).json({ order: toCheckout(order) });
   } catch (err) {
     next(err);
   }

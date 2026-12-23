@@ -7,22 +7,16 @@ import { formatInrFromPaise } from '@jaskron/shared';
 import { DataTable } from '@/components/admin/ListView';
 import { orderColumns } from '@/components/admin/OrderTable';
 import { PageHeader } from '@/components/admin/PageHeader';
-import { CoursePerformanceDonut, EnrollmentsLineChart } from '@/components/charts/SimpleCharts';
+import { CoursePerformanceDonut, TrendChart } from '@/components/charts/SimpleCharts';
 import { DashboardShell } from '@/components/layout/DashboardShell';
 import { LoadState } from '@/components/learner/LoadState';
 import { Card, StatTile } from '@/components/ui/Card';
 import type { AdminDashboard } from '@/lib/admin-api';
 import { ADMIN_NAV_ITEMS } from '@/lib/admin-nav';
-import { plural } from '@/lib/catalog-format';
+import { dayLabel, plural } from '@/lib/catalog-format';
 import { useApi } from '@/lib/use-api';
 
 const orders = orderColumns({ withLearner: true, withIds: false });
-
-/** "2026-12-23" as "23 Dec". */
-const dayLabel = (day: string) =>
-  new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(
-    new Date(`${day}T00:00:00Z`),
-  );
 
 function Overview({ data }: { data: AdminDashboard }) {
   const { totals, period } = data;
@@ -71,7 +65,10 @@ function Overview({ data }: { data: AdminDashboard }) {
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">
-        <EnrollmentsLineChart
+        <TrendChart
+          title="Enrollments Trend"
+          valueName="Enrollments"
+          empty="Nobody joined a course in this period."
           data={data.enrollmentsPerDay.map((d) => ({ label: dayLabel(d.day), value: d.count }))}
         />
         <CoursePerformanceDonut data={data.enrollmentsPerCourse} />

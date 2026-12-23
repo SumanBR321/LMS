@@ -279,13 +279,17 @@ model BundleCourse {
 model Coupon {
   id             String    @id @default(uuid()) @db.Uuid
   code           String    @unique
+  /// `percent` or `flat`
   type           String
+  /// Whole percent, or paise off
   value          Int
   maxRedemptions Int?
   perUserLimit   Int       @default(1)
   validFrom      DateTime? @db.Timestamptz
   validTo        DateTime? @db.Timestamptz
   minAmountPaise BigInt?
+  /// Courses and bundles it works for. Empty means all of them.
+  itemIds        String[]  @default([]) @db.Uuid
   active         Boolean   @default(true)
   createdAt      DateTime  @default(now()) @db.Timestamptz
   updatedAt      DateTime  @updatedAt @db.Timestamptz
@@ -329,6 +333,7 @@ model Order {
 
   @@unique([userId, idempotencyKey])
   @@index([userId, createdAt])
+  @@index([couponId])
 }
 
 model OrderItem {

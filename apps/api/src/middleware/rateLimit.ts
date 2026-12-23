@@ -30,6 +30,24 @@ export const catalogLimiter = rateLimit({
   },
 });
 
+/**
+ * Trying coupon codes and creating orders, counted per signed-in user: guessing codes stays slow
+ * without blocking other people on the same network. Use after `requireAuth`.
+ */
+export const checkoutLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  limit: 30,
+  keyGenerator: (req) => req.auth!.sub,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  message: {
+    error: {
+      code: 'RATE_LIMITED',
+      message: 'Too many attempts, please try again in a few minutes.',
+    },
+  },
+});
+
 export const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 20,

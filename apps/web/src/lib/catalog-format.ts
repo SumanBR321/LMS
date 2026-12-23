@@ -35,3 +35,9 @@ export const formatDate = (iso: string) =>
   new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium' }).format(
     new Date(iso),
   );
+
+/** "2026-12-23" as "23 Dec". */
+export const dayLabel = (day: string) =>
+  new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(
+    new Date(`${day}T00:00:00Z`),
+  );

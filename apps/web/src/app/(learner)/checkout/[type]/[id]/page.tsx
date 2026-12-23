@@ -20,6 +20,7 @@ async function CheckoutLoader({
       <CheckoutClient
         item={{
           itemType: 'course',
+          id: course.id,
           slug: course.slug,
           title: course.title,
           pricePaise: course.pricePaise,
@@ -35,6 +36,7 @@ async function CheckoutLoader({
       <CheckoutClient
         item={{
           itemType: 'bundle',
+          id: bundle.id,
           slug: bundle.slug,
           title: bundle.title,
           pricePaise: bundle.pricePaise,

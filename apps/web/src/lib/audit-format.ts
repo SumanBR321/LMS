@@ -24,9 +24,13 @@ function change<T>(value: unknown, show: (v: T) => string): string {
   return show(value as T);
 }
 
+type Discount = { type: string; value: number };
+export const formatDiscount = ({ type, value }: Discount) =>
+  type === 'percent' ? `${value}%` : formatInrFromPaise(value);
+
 /** The parts of an entry worth reading. The rest are ids. */
 export function auditDetails(metadata: AuditMetadata): string[] {
-  const { reason, changed, from, pricePaise, expiresAt } = metadata;
+  const { reason, changed, from, pricePaise, expiresAt, discount } = metadata;
   const details: string[] = [];
   if (typeof reason === 'string') details.push(`Reason: ${reason}`);
   if (typeof from === 'string') details.push(`Was ${from}`);
@@ -35,6 +39,7 @@ export function auditDetails(metadata: AuditMetadata): string[] {
     details.push(`Changed: ${names.join(', ')}`);
   }
   if (pricePaise !== undefined) details.push(`Price: ${change<number>(pricePaise, formatInrFromPaise)}`);
+  if (discount !== undefined) details.push(`Discount: ${change<Discount>(discount, formatDiscount)}`);
   if (expiresAt !== undefined) {
     details.push(
       `Access ends: ${change<string | null>(expiresAt, (v) => (v ? formatDate(v) : 'never'))}`,

@@ -1,7 +1,8 @@
 import crypto from 'node:crypto';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import request from 'supertest';
-import type { UserRole } from '@prisma/client';
+import type { Prisma, UserRole } from '@prisma/client';
+import { toCsv } from '@jaskron/shared';
 import { createApp } from '../app.js';
 import { prisma } from '../db/prisma.js';
 import { defaultApiLimiter } from '../middleware/rateLimit.js';
@@ -301,7 +302,9 @@ describe('Orders', () => {
 
     await prisma.coupon.create({ data: { code: 'FREE', type: 'percent', value: 100 } });
     const free = await post(cookie, '/orders', { ...item, couponCode: 'FREE' });
-    expect(free.body.error.code).toBe('ZERO_TOTAL_UNSUPPORTED');
+    expect(free.body.error.code).toBe('INVALID_COUPON');
+    await prisma.course.update({ where: { id: course.id }, data: { pricePaise: 0n } });
+    expect((await post(cookie, '/orders', item)).body.error.code).toBe('ZERO_TOTAL_UNSUPPORTED');
     expect(await prisma.order.count()).toBe(0);
   });
 });
@@ -1040,6 +1043,13 @@ describe('Admin students and enrollments', () => {
       ['get', '/payments'],
       ['get', '/payments/events'],
       ['get', '/audit-log'],
+      ['get', '/coupons'],
+      ['post', '/coupons'],
+      ['put', `/coupons/${course.id}`],
+      ['delete', `/coupons/${course.id}`],
+      ['get', '/reports/timeline'],
+      ['get', '/reports/sales'],
+      ['get', '/reports/courses'],
     ];
     for (const [method, path] of calls) {
       expect((await request(app)[method](`/api/v1/admin${path}`)).status, path).toBe(401);
@@ -1278,6 +1288,330 @@ describe('Admin dashboard, payments and audit log', () => {
     expect((await admin.get('/audit-log?area=bundles')).body.total).toBe(2);
     expect((await admin.delete(`/audit-log/${logs[0].id}`)).status).toBe(404);
     expect((await admin.put(`/audit-log/${logs[0].id}`, {})).status).toBe(404);
+  });
+});
+
+describe('Coupons', () => {
+  const buy = (user: { id: string; role: UserRole }, itemId: string, couponCode?: string) =>
+    request(app)
+      .post('/api/v1/orders')
+      .set('Cookie', cookiesFor(user))
+      .set('X-CSRF-Token', CSRF)
+      .set('Idempotency-Key', crypto.randomUUID())
+      .send({ itemType: 'course', itemId, couponCode });
+  const quote = (user: { id: string; role: UserRole }, itemId: string, code: string) =>
+    request(app)
+      .post('/api/v1/coupons/validate')
+      .set('Cookie', cookiesFor(user))
+      .set('X-CSRF-Token', CSRF)
+      .send({ itemType: 'course', itemId, code });
+  const createCoupon = (over: Partial<Prisma.CouponUncheckedCreateInput> = {}) =>
+    prisma.coupon.create({ data: { code: 'SAVE10', type: 'percent', value: 10, ...over } });
+  const payFor = async (orderId: string, amount: number) => {
+    const { razorpayOrderId } = await prisma.order.findUniqueOrThrow({ where: { id: orderId } });
+    return sendWebhook(razorpayOrderId!, { amount, paymentId: `pay_${orderId}` });
+  };
+  const input = (over: Body = {}): Body => ({
+    code: 'save10',
+    type: 'percent',
+    value: 10,
+    maxRedemptions: null,
+    perUserLimit: 1,
+    validFrom: null,
+    validTo: null,
+    minAmountPaise: null,
+    itemIds: [],
+    active: true,
+    ...over,
+  });
+
+  it('takes the discount off in whole paise, the same in the quote and the order', async () => {
+    const user = await createUser();
+    const course = await createCourse();
+    await createCoupon({ value: 33 });
+    const quoted = await quote(user, course.id, 'save10');
+    expect(quoted.body.quote).toEqual({
+      code: 'SAVE10',
+      subtotalPaise: 49900,
+      discountPaise: 16467,
+      totalPaise: 33433,
+    });
+    expect((await buy(user, course.id, 'save10')).body.order.totalPaise).toBe(33433);
+    await prisma.coupon.updateMany({ data: { type: 'flat', value: 10050 } });
+    expect((await quote(user, course.id, 'SAVE10')).body.quote.totalPaise).toBe(39850);
+  });
+
+  it('checks who asks, and accepts no price from them', async () => {
+    const course = await createCourse();
+    const body = { itemType: 'course', itemId: course.id, code: 'SAVE10' };
+    expect((await request(app).post('/api/v1/coupons/validate').send(body)).status).toBe(401);
+    const user = await createUser();
+    const send = (headers: Record<string, string>, extra = {}) =>
+      request(app)
+        .post('/api/v1/coupons/validate')
+        .set({ Cookie: cookiesFor(user), ...headers })
+        .send({ ...body, ...extra });
+    expect((await send({})).status).toBe(403);
+    expect((await send({ 'X-CSRF-Token': CSRF }, { subtotalPaise: 1 })).status).toBe(400);
+  });
+
+  it('refuses coupons that are off, out of date, for other items or too small orders', async () => {
+    const user = await createUser();
+    const [course, other] = [await createCourse(), await createCourse()];
+    const coupon = await createCoupon();
+    const allowed = {
+      active: true,
+      validFrom: null,
+      validTo: null,
+      itemIds: [],
+      minAmountPaise: null,
+      type: 'percent',
+      value: 10,
+    };
+    for (const bad of [
+      { active: false },
+      { validFrom: new Date(Date.now() + 60_000) },
+      { validTo: new Date(Date.now() - 60_000) },
+      { itemIds: [other.id] },
+      { minAmountPaise: PRICE + 1n },
+      { type: 'flat', value: Number(PRICE) - 99 },
+      { type: 'percent', value: 100 },
+    ]) {
+      await prisma.coupon.update({ where: { id: coupon.id }, data: { ...allowed, ...bad } });
+      const name = Object.keys(bad).join();
+      expect((await quote(user, course.id, 'SAVE10')).body.error?.code, name).toBe('INVALID_COUPON');
+      expect((await buy(user, course.id, 'SAVE10')).body.error?.code, name).toBe('INVALID_COUPON');
+    }
+    expect(await prisma.order.count()).toBe(0);
+    await prisma.coupon.update({
+      where: { id: coupon.id },
+      data: { ...allowed, itemIds: [course.id], minAmountPaise: PRICE },
+    });
+    expect((await quote(user, course.id, 'SAVE10')).status).toBe(200);
+  });
+
+  it('gives the last use to only one of two buyers at the same moment', async () => {
+    const course = await createCourse();
+    await createCoupon({ maxRedemptions: 1 });
+    const users = await Promise.all([1, 2, 3, 4].map(() => createUser()));
+    const results = await Promise.all(users.map((u) => buy(u, course.id, 'SAVE10')));
+    expect(results.map((r) => r.status).sort()).toEqual([201, 400, 400, 400]);
+    expect(await prisma.order.count()).toBe(1);
+  });
+
+  it('counts each learner once, but lets them retry the same purchase', async () => {
+    const user = await createUser();
+    const [course, other] = [await createCourse(), await createCourse()];
+    await createCoupon();
+    const first = await buy(user, course.id, 'SAVE10');
+    const retry = await buy(user, course.id, 'SAVE10');
+    expect([first.status, retry.status]).toEqual([201, 201]);
+    // A second course at the same time would use the discount twice.
+    expect((await buy(user, other.id, 'SAVE10')).body.error.code).toBe('INVALID_COUPON');
+
+    await payFor(retry.body.order.id, retry.body.order.totalPaise);
+    await prisma.order.updateMany({ data: { createdAt: new Date(0) } });
+    expect((await buy(user, other.id, 'SAVE10')).body.error.code).toBe('INVALID_COUPON');
+    expect((await buy(await createUser(), other.id, 'SAVE10')).status).toBe(201);
+  });
+
+  it('frees a use when an order is abandoned, and still honours a late payment', async () => {
+    const [slow, quick] = [await createUser(), await createUser()];
+    const course = await createCourse();
+    await createCoupon({ maxRedemptions: 1 });
+    const { order } = (await buy(slow, course.id, 'SAVE10')).body;
+    expect((await buy(quick, course.id, 'SAVE10')).status).toBe(400);
+    await prisma.order.updateMany({ data: { createdAt: new Date(Date.now() - 31 * 60_000) } });
+    expect((await buy(quick, course.id, 'SAVE10')).status).toBe(201);
+    expect((await payFor(order.id, order.totalPaise)).body.outcome).toBe('processed');
+    expect(await prisma.enrollment.count({ where: { userId: slow.id } })).toBe(1);
+  });
+
+  it('answers a double click with one order', async () => {
+    const user = await createUser();
+    const course = await createCourse();
+    const key = crypto.randomUUID();
+    const click = () =>
+      request(app)
+        .post('/api/v1/orders')
+        .set('Cookie', cookiesFor(user))
+        .set('X-CSRF-Token', CSRF)
+        .set('Idempotency-Key', key)
+        .send({ itemType: 'course', itemId: course.id });
+    const results = await Promise.all([click(), click(), click()]);
+    expect(new Set(results.map((r) => r.body.order?.id)).size).toBe(1);
+    expect(await prisma.order.count()).toBe(1);
+  });
+
+  it('slows down guessing codes, per learner', async () => {
+    const [guesser, other] = [await createUser(), await createUser()];
+    const course = await createCourse();
+    let last = 0;
+    for (let i = 0; i < 31; i++) last = (await quote(guesser, course.id, `GUESS${i}`)).status;
+    expect(last).toBe(429);
+    expect((await quote(other, course.id, 'GUESS')).status).toBe(400);
+  });
+
+  it('lets administrators manage coupons, and logs it', async () => {
+    const admin = await signInAdmin();
+    const course = await createCourse();
+    const created = await admin.post('/coupons', input({ itemIds: [course.id] }));
+    expect(created.body.coupon).toMatchObject({
+      code: 'SAVE10',
+      usedCount: 0,
+      items: [{ id: course.id, title: 'Course' }],
+    });
+    expect((await admin.post('/coupons', input())).body.error.code).toBe('COUPON_EXISTS');
+    for (const bad of [
+      { code: 'AB' },
+      { code: 'HAS SPACE' },
+      { value: 100 },
+      { value: 0 },
+      { value: 1.5 },
+      { type: 'flat', value: 99 },
+      { perUserLimit: 0 },
+      { itemIds: [crypto.randomUUID()] },
+      { validFrom: '2027-02-01T00:00:00Z', validTo: '2027-01-01T00:00:00Z' },
+      { usedCount: 0 },
+    ]) {
+      const res = await admin.post('/coupons', input({ code: 'OTHER', ...bad }));
+      expect(res.status, JSON.stringify(bad)).toBe(400);
+    }
+
+    const { code: _code, ...rest } = input({ value: 20, validTo: '2030-01-01T18:29:59Z' });
+    const path = `/coupons/${created.body.coupon.id}`;
+    expect((await admin.put(path, rest)).body.coupon).toMatchObject({ value: 20, items: [] });
+    await admin.put(path, rest);
+    expect((await admin.put(path, input())).status).toBe(400);
+
+    const { order } = (await buy(await createUser(), course.id, 'SAVE10')).body;
+    expect((await admin.delete(path)).body.error.code).toBe('COUPON_HAS_ORDERS');
+    expect((await admin.get('/coupons')).body.coupons[0].usedCount).toBe(0);
+    await payFor(order.id, order.totalPaise);
+    expect((await admin.get('/coupons?q=save')).body.coupons[0].usedCount).toBe(1);
+
+    const unused = await admin.post('/coupons', input({ code: 'UNUSED' }));
+    expect((await admin.delete(`/coupons/${unused.body.coupon.id}`)).status).toBe(204);
+    expect(await actions()).toEqual([
+      'coupon.created',
+      'coupon.updated',
+      'coupon.created',
+      'coupon.deleted',
+    ]);
+    const { logs } = (await admin.get('/audit-log?area=coupons')).body;
+    expect(logs[2]).toMatchObject({
+      target: 'SAVE10',
+      metadata: { changed: ['value', 'validTo', 'itemIds'] },
+    });
+  });
+});
+
+describe('Admin reports', () => {
+  /** A paid order whose payment arrived at the given moment. */
+  async function sale(itemType: string, itemId: string, at: string, over = {}) {
+    const user = await createUser();
+    await prisma.user.update({ where: { id: user.id }, data: { createdAt: new Date(at) } });
+    const order = await createOrder(user.id, itemId, itemType);
+    await prisma.order.update({ where: { id: order.id }, data: { status: 'paid', ...over } });
+    await prisma.payment.create({
+      data: {
+        orderId: order.id,
+        razorpayPaymentId: crypto.randomUUID(),
+        status: 'captured',
+        amountPaise: PRICE,
+        capturedAt: new Date(at),
+      },
+    });
+    return user;
+  }
+
+  it('groups revenue by days in India, and leaves out unpaid and refunded orders', async () => {
+    const admin = await signInAdmin();
+    const course = await createCourse();
+    // 23:30 on 31 January and 00:30 on 1 February in India.
+    await sale('course', course.id, '2026-01-31T18:00:00Z');
+    await sale('course', course.id, '2026-01-31T19:00:00Z', { discountPaise: 500n });
+    await sale('course', course.id, '2026-02-01T12:00:00Z', { status: 'refunded' });
+    await createOrder((await createUser()).id, course.id);
+
+    const timeline = async (query: string) =>
+      (await admin.get(`/reports/timeline?${query}`)).body.rows as Body[];
+    const range = 'from=2026-01-30&to=2026-02-02';
+    expect((await timeline(range)).map((r) => [r.period, r.orders, r.newLearners])).toEqual([
+      ['2026-01-30', 0, 0],
+      ['2026-01-31', 1, 1],
+      ['2026-02-01', 1, 2],
+      ['2026-02-02', 0, 0],
+    ]);
+    expect(await timeline(`${range}&group=month`)).toEqual([
+      expect.objectContaining({ period: '2026-01-01', revenuePaise: 49900, discountPaise: 0 }),
+      expect.objectContaining({ period: '2026-02-01', revenuePaise: 49900, discountPaise: 500 }),
+    ]);
+    // 31 January 2026 is a Saturday and 1 February a Sunday, so both fall in the same week.
+    expect((await timeline(`${range}&group=week`)).map((r) => [r.period, r.orders])).toEqual([
+      ['2026-01-26', 2],
+      ['2026-02-02', 0],
+    ]);
+    // Only the last hour and a half of 31 January.
+    expect((await admin.get('/reports/sales?from=2026-01-31&to=2026-01-31')).body.rows).toEqual([
+      { type: 'course', id: course.id, title: 'Course', orders: 1, revenuePaise: 49900, discountPaise: 0 },
+    ]);
+  });
+
+  it('separates bundles from courses, and counts how people joined', async () => {
+    const admin = await signInAdmin();
+    const [course, quiet] = [await createCourse(), await createCourse()];
+    await prisma.course.update({ where: { id: quiet.id }, data: { title: 'Quiet' } });
+    const bundle = await prisma.bundle.create({
+      data: { slug: 'b', title: 'Bundle', pricePaise: PRICE },
+    });
+    const at = '2026-03-10T06:00:00Z';
+    const buyers = [
+      await sale('bundle', bundle.id, at),
+      await sale('bundle', bundle.id, at),
+      await sale('course', course.id, at),
+    ];
+    for (const [i, user] of buyers.entries()) {
+      await prisma.enrollment.create({
+        data: {
+          userId: user.id,
+          courseId: course.id,
+          source: i < 2 ? 'bundle' : 'purchase',
+          enrolledAt: new Date(at),
+          completedAt: i === 0 ? new Date() : null,
+        },
+      });
+    }
+    const range = 'from=2026-03-01&to=2026-03-31';
+    const sales = (await admin.get(`/reports/sales?${range}`)).body.rows;
+    expect(sales.map((r: Body) => [r.title, r.orders])).toEqual([
+      ['Bundle', 2],
+      ['Course', 1],
+    ]);
+    const courses = (await admin.get(`/reports/courses?${range}`)).body.rows;
+    expect(courses[0]).toMatchObject({ bundle: 2, purchase: 1, joined: 3, completed: 1 });
+    expect(courses[1]).toMatchObject({ title: 'Quiet', joined: 0, completed: 0 });
+  });
+
+  it('rejects impossible ranges', async () => {
+    const admin = await signInAdmin();
+    for (const query of [
+      '',
+      'from=2026-01-02&to=2026-01-01',
+      'from=2020-01-01&to=2026-01-01',
+      'from=2026-02-30&to=2026-03-01',
+      "from=2026-01-01'--&to=2026-01-02",
+      'from=2026-01-01&to=2026-01-02&group=hour',
+    ]) {
+      expect((await admin.get(`/reports/timeline?${query}`)).status, query).toBe(400);
+    }
+  });
+
+  it('defuses formulas in exported files', () => {
+    const csv = toCsv([['=HYPERLINK("x")', ' +1', '-2', '@a', 'Say "hi", ok', 5, 'हिन्दी']]);
+    expect(csv).toBe(
+      `\uFEFF"'=HYPERLINK(""x"")","' +1","'-2","'@a","Say ""hi"", ok",5,"हिन्दी"\r\n`,
+    );
   });
 });
 

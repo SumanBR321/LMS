@@ -17,6 +17,7 @@ import {
   type Learner,
 } from '@/lib/admin-api';
 import { formatDate, formatPrice } from '@/lib/catalog-format';
+import { daysAgo, endOfDay, toDateField } from '@/lib/date-field';
 
 export type EnrollmentAction = { kind: 'revoke' | 'restore' | 'end'; enrollment: AdminEnrollment };
 
@@ -26,14 +27,6 @@ export const SOURCES: Record<AdminEnrollment['source'], string> = {
   admin_grant: 'Given by admin',
   free: 'Free course',
 };
-
-/** A day in India as the date field shows it. */
-const toDateField = (iso: string | null) =>
-  iso
-    ? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(iso))
-    : '';
-/** Access lasts until the end of the chosen day in India. */
-const fromDateField = (day: string) => (day ? `${day}T23:59:59+05:30` : null);
 
 export function enrollmentColumns(
   onAction: (action: EnrollmentAction) => void,
@@ -127,7 +120,7 @@ function EndDate({ value, onChange }: { value: string; onChange: (day: string) =
     <Input
       label="Last day of access"
       type="date"
-      min={toDateField(new Date().toISOString())}
+      min={daysAgo(0)}
       value={value}
       onChange={(e) => onChange(e.target.value)}
       helperText="Leave empty for lifetime access."
@@ -174,7 +167,7 @@ export function EnrollmentDialog({
       confirmLabel={kind === 'end' ? 'Save end date' : 'Restore access'}
       onClose={onClose}
       onConfirm={async (reason) => {
-        const expiresAt = fromDateField(day);
+        const expiresAt = endOfDay(day);
         await changeEnrollment(enrollment.id, { status: 'active', expiresAt, reason });
         onDone(
           `${who} can open "${course}" ${expiresAt ? `until ${formatDate(expiresAt)}` : 'for as long as they like'}.`,
@@ -212,7 +205,7 @@ export function GrantDialog({
         await grantAccess({
           userId: learner.id,
           courseId: course.id,
-          expiresAt: fromDateField(day),
+          expiresAt: endOfDay(day),
           reason,
         });
         onDone(`${learner.fullName} can now open "${course.title}".`);

@@ -8,10 +8,13 @@ import { useSession } from '@/components/auth/SessionProvider';
 import { Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
+import { authErrorMessage } from '@/lib/auth-api';
+import { checkCoupon, type CouponQuote } from '@/lib/checkout-api';
 import { formatInrFromPaise } from '@jaskron/shared';
 
 export interface CheckoutItemProps {
   itemType: 'course' | 'bundle';
+  id: string;
   slug: string;
   title: string;
   pricePaise: number;
@@ -22,30 +25,29 @@ export function CheckoutClient({ item }: { item: CheckoutItemProps }) {
   const router = useRouter();
   const { user } = useSession();
   const [couponInput, setCouponInput] = React.useState('');
-  const [appliedCoupon, setAppliedCoupon] = React.useState<{
-    code: string;
-    discountPaise: number;
-  } | null>(null);
+  const [coupon, setCoupon] = React.useState<CouponQuote | null>(null);
   const [couponError, setCouponError] = React.useState<string | null>(null);
+  const [checkingCoupon, setCheckingCoupon] = React.useState(false);
   const [acceptedTerms, setAcceptedTerms] = React.useState(true);
   const [submitting, setSubmitting] = React.useState(false);
 
-  const discountPaise = appliedCoupon?.discountPaise ?? 0;
-  const totalPaise = Math.max(0, item.pricePaise - discountPaise);
+  // With a coupon, all three amounts come from the server's answer, so they always add up.
+  const subtotalPaise = coupon?.subtotalPaise ?? item.pricePaise;
+  const discountPaise = coupon?.discountPaise ?? 0;
+  const totalPaise = coupon?.totalPaise ?? item.pricePaise;
 
-  const handleApplyCoupon = (e: React.FormEvent<HTMLFormElement>) => {
+  const handleApplyCoupon = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    setCouponError(null);
-    const code = couponInput.trim().toUpperCase();
+    const code = couponInput.trim();
     if (!code) return;
-
-    if (code === 'WELCOME10' && item.pricePaise > 0) {
-      setAppliedCoupon({
-        code,
-        discountPaise: Math.round(item.pricePaise * 0.1),
-      });
-    } else {
-      setCouponError('Invalid or inapplicable coupon code. Try WELCOME10 for demo.');
+    setCouponError(null);
+    setCheckingCoupon(true);
+    try {
+      setCoupon(await checkCoupon({ itemType: item.itemType, itemId: item.id }, code));
+    } catch (err) {
+      setCouponError(authErrorMessage(err));
+    } finally {
+      setCheckingCoupon(false);
     }
   };
 
@@ -124,20 +126,20 @@ export function CheckoutClient({ item }: { item: CheckoutItemProps }) {
         {item.pricePaise > 0 && (
           <Card>
             <h2 className="text-base font-semibold text-[var(--text-heading)]">Have a coupon?</h2>
-            {appliedCoupon ? (
+            {coupon ? (
               <div className="mt-3 flex items-center justify-between rounded-[var(--radius-md)] border border-[#BBF7D0] bg-[#ECFDF5] px-3 py-2 text-sm text-[#003D1B]">
                 <span className="flex items-center gap-2 font-medium">
                   <Tag className="h-4 w-4 text-[#0A7C34]" aria-hidden="true" />
                   <span>
-                    Coupon <span className="font-mono">{appliedCoupon.code}</span> applied (-
-                    {formatInrFromPaise(appliedCoupon.discountPaise)})
+                    Coupon <span className="font-mono">{coupon.code}</span> applied (-
+                    {formatInrFromPaise(coupon.discountPaise)})
                   </span>
                 </span>
                 <button
                   type="button"
                   aria-label="Remove coupon"
                   onClick={() => {
-                    setAppliedCoupon(null);
+                    setCoupon(null);
                     setCouponInput('');
                   }}
                   className="text-[#003D1B] hover:opacity-75"
@@ -146,21 +148,23 @@ export function CheckoutClient({ item }: { item: CheckoutItemProps }) {
                 </button>
               </div>
             ) : (
-              <form onSubmit={handleApplyCoupon} className="mt-3 flex gap-2">
+              <form onSubmit={(e) => void handleApplyCoupon(e)} className="mt-3 flex gap-2">
                 <input
                   type="text"
                   value={couponInput}
                   onChange={(e) => setCouponInput(e.target.value)}
-                  placeholder="Enter coupon code (e.g. WELCOME10)"
+                  placeholder="Enter coupon code"
                   aria-label="Coupon code"
+                  maxLength={40}
+                  autoComplete="off"
                   className="h-10 flex-1 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 text-sm uppercase text-[var(--text-heading)] placeholder:normal-case placeholder:text-[var(--text-muted)] focus:border-[var(--orange-600)] focus:outline-none"
                 />
-                <Button type="submit" variant="secondary" size="md">
+                <Button type="submit" variant="secondary" size="md" loading={checkingCoupon}>
                   Apply
                 </Button>
               </form>
             )}
-            {couponError && <p className="mt-2 text-xs font-medium text-[#B91C1C]">{couponError}</p>}
+            {couponError && <p role="alert" className="mt-2 text-xs font-medium text-[#B91C1C]">{couponError}</p>}
           </Card>
         )}
       </div>
@@ -174,7 +178,7 @@ export function CheckoutClient({ item }: { item: CheckoutItemProps }) {
             <div className="flex justify-between">
               <dt className="text-[var(--text-secondary)]">Subtotal</dt>
               <dd className="tabular-nums text-[var(--text-heading)]">
-                {formatInrFromPaise(item.pricePaise)}
+                {formatInrFromPaise(subtotalPaise)}
               </dd>
             </div>
             {discountPaise > 0 && (

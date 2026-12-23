@@ -46,14 +46,31 @@ function ChartCard({
 const headRow = 'border-b border-[var(--border-subtle)] text-xs text-[var(--text-secondary)]';
 const number = 'py-2 text-right font-medium tabular-nums text-[var(--text-heading)]';
 
-export function EnrollmentsLineChart({ data }: { data: { label: string; value: number }[] }) {
+/** One value per day, week or month, as a line. */
+export function TrendChart({
+  title,
+  valueName,
+  empty,
+  data,
+  format = String,
+  formatAxis = format,
+  wide = false,
+}: {
+  title: string;
+  valueName: string;
+  empty: string;
+  data: { label: string; value: number }[];
+  format?: (value: number) => string;
+  formatAxis?: (value: number) => string;
+  /** For a chart that fills the page instead of half of it. */
+  wide?: boolean;
+}) {
   const max = Math.max(...data.map((d) => d.value), 1);
-  const width = 480;
-  const height = 180;
-  const padX = 28;
+  const width = wide ? 960 : 480;
+  const height = wide ? 220 : 180;
+  const padX = 40;
   const padY = 20;
-  // About six labels fit under the chart.
-  const labelEvery = Math.ceil(data.length / 6);
+  const labelEvery = Math.ceil(data.length / (wide ? 10 : 6));
 
   const y = (value: number) => height - padY - (value / max) * (height - padY * 2);
   const points = data.map((d, i) => ({
@@ -64,14 +81,14 @@ export function EnrollmentsLineChart({ data }: { data: { label: string; value: n
 
   return (
     <ChartCard
-      title="Enrollments Trend"
-      empty={data.every((d) => d.value === 0) && 'Nobody joined a course in this period.'}
+      title={title}
+      empty={data.every((d) => d.value === 0) && empty}
       chart={
         <svg
           viewBox={`0 0 ${width} ${height}`}
           className="mt-4 w-full overflow-visible"
           role="img"
-          aria-label="New enrollments per day"
+          aria-label={`${title}, as a line chart`}
         >
           {[0, max].map((value) => (
             <g key={value}>
@@ -82,7 +99,7 @@ export function EnrollmentsLineChart({ data }: { data: { label: string; value: n
                 textAnchor="end"
                 className="fill-[var(--text-secondary)] text-[11px]"
               >
-                {value}
+                {formatAxis(value)}
               </text>
             </g>
           ))}
@@ -93,10 +110,10 @@ export function EnrollmentsLineChart({ data }: { data: { label: string; value: n
             points={points.map((p) => `${p.x},${p.y}`).join(' ')}
           />
           {points.map((p, i) => (
-            <g key={p.label}>
+            <g key={i}>
               {p.value > 0 && (
                 <circle cx={p.x} cy={p.y} r="3" fill="#EA580C">
-                  <title>{`${p.label}: ${p.value}`}</title>
+                  <title>{`${p.label}: ${format(p.value)}`}</title>
                 </circle>
               )}
               {i % labelEvery === 0 && (
@@ -117,15 +134,15 @@ export function EnrollmentsLineChart({ data }: { data: { label: string; value: n
         <table className="w-full border-collapse text-left text-sm">
           <thead>
             <tr className={headRow}>
-              <th className="py-2">Day</th>
-              <th className="py-2 text-right">Enrollments</th>
+              <th className="py-2">Period</th>
+              <th className="py-2 text-right">{valueName}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-[var(--border-subtle)]">
-            {data.map((row) => (
-              <tr key={row.label}>
+            {data.map((row, i) => (
+              <tr key={i}>
                 <td className="py-2 text-[var(--text-body)]">{row.label}</td>
-                <td className={number}>{row.value}</td>
+                <td className={number}>{format(row.value)}</td>
               </tr>
             ))}
           </tbody>

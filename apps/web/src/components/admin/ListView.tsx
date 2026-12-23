@@ -20,17 +20,21 @@ export interface Column<T> {
 export function DataTable<T extends { id: string }>({
   columns,
   rows,
+  dense = false,
 }: {
   columns: Column<T>[];
   rows: T[];
+  /** Less space between columns, for tables with many numbers. */
+  dense?: boolean;
 }) {
+  const padding = dense ? 'px-3 first:pl-5 last:pr-5' : 'px-5';
   return (
     <div className="overflow-x-auto">
       <table className="w-full border-collapse text-left text-sm">
         <thead>
           <tr className="border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-xs font-semibold text-[var(--text-secondary)]">
             {columns.map((c) => (
-              <th key={c.header} scope="col" className={`px-5 py-3 whitespace-nowrap ${c.right ? 'text-right' : ''}`}>
+              <th key={c.header} scope="col" className={`${padding} py-3 whitespace-nowrap ${c.right ? 'text-right' : ''}`}>
                 {c.header}
               </th>
             ))}
@@ -42,7 +46,7 @@ export function DataTable<T extends { id: string }>({
               {columns.map((c) => (
                 <td
                   key={c.header}
-                  className={`px-5 py-3.5 text-[var(--text-secondary)] ${c.right ? 'text-right tabular-nums' : ''} ${c.nowrap ? 'whitespace-nowrap' : ''}`}
+                  className={`${padding} py-3.5 text-[var(--text-secondary)] ${c.right ? 'text-right tabular-nums' : ''} ${c.nowrap ? 'whitespace-nowrap' : ''}`}
                 >
                   {c.cell(row)}
                 </td>
