@@ -19,7 +19,8 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   timeout: 30_000,
   expect: { timeout: 7_000 },
-  reporter: 'list',
+  // On GitHub, failures also appear on the run's summary page.
+  reporter: process.env.CI ? [['list'], ['github']] : 'list',
   use: {
     ...devices['Desktop Chrome'],
     channel: browser === 'chromium' ? undefined : browser,
