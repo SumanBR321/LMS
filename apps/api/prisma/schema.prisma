@@ -201,6 +201,7 @@ model Course {
   enrollments   Enrollment[]
   certificates  Certificate[]
   liveSessions  LiveSession[]
+  priceChanges  PriceChange[]
 
   @@index([slug, status])
 }
@@ -282,7 +283,25 @@ model Bundle {
   createdAt   DateTime     @default(now()) @db.Timestamptz
   updatedAt   DateTime     @updatedAt @db.Timestamptz
 
-  courses BundleCourse[]
+  courses      BundleCourse[]
+  priceChanges PriceChange[]
+}
+
+/// A price that starts later. Deleted once it has been applied; the audit log keeps the history.
+model PriceChange {
+  id             String   @id @default(uuid()) @db.Uuid
+  courseId       String?  @db.Uuid
+  bundleId       String?  @db.Uuid
+  pricePaise     BigInt
+  /// Courses only
+  compareAtPaise BigInt?
+  startsAt       DateTime @db.Timestamptz
+  createdAt      DateTime @default(now()) @db.Timestamptz
+
+  course Course? @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  bundle Bundle? @relation(fields: [bundleId], references: [id], onDelete: Cascade)
+
+  @@index([startsAt])
 }
 
 model BundleCourse {
@@ -412,6 +431,8 @@ model WebhookEvent {
   attempts       Int           @default(0)
   error          String?
   processedAt    DateTime?     @db.Timestamptz
+  /// When an administrator dealt with a message that could not be applied
+  handledAt      DateTime?     @db.Timestamptz
   createdAt      DateTime      @default(now()) @db.Timestamptz
 
   @@index([eventId])

@@ -6,6 +6,7 @@ import { slugify, uniqueSlug } from '../../lib/slug.js';
 import { requireCsrf } from '../../middleware/auth.js';
 import { AppError } from '../../middleware/error.js';
 import { audit } from './audit.js';
+import { assertPriceUnchanged } from './price-changes.routes.js';
 import {
   contains,
   explainDbError,
@@ -52,7 +53,7 @@ const courseSchema = z
   });
 
 // Lesson text is stored and shown as plain text, never as HTML.
-const lessonSchema = z
+const lessonFields = z
   .object({
     title,
     type: z.enum(['video', 'document', 'text', 'quiz', 'assignment']),
@@ -61,8 +62,14 @@ const lessonSchema = z
     isRequired: z.boolean(),
     body: optionalText(20_000),
   })
-  .strict()
-  .transform((l) => ({ ...l, body: l.type === 'text' ? l.body : null }));
+  .strict();
+const onlyTextHasBody = <T extends z.infer<typeof lessonFields>>(l: T) => ({
+  ...l,
+  body: l.type === 'text' ? l.body : null,
+});
+const lessonSchema = lessonFields.transform(onlyTextHasBody);
+/** `moduleId` moves the lesson to the end of another module of the same course. */
+const lessonUpdateSchema = lessonFields.extend({ moduleId: id.optional() }).transform(onlyTextHasBody);
 
 const orderSchema = z.object({ ids: z.array(id).max(500) }).strict();
 
@@ -179,9 +186,70 @@ adminCoursesRouter.get('/categories', async (_req, res, next) => {
   try {
     const categories = await prisma.category.findMany({
       orderBy: { name: 'asc' },
-      select: { id: true, name: true, slug: true },
+      select: {
+        id: true,
+        name: true,
+        slug: true,
+        _count: { select: { courses: { where: { deletedAt: null } } } },
+      },
     });
-    res.status(200).json({ categories });
+    res.status(200).json({
+      categories: categories.map(({ _count, ...c }) => ({ ...c, courseCount: _count.courses })),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+const categorySchema = z.object({ name: z.string().trim().min(2).max(60) }).strict();
+
+async function findCategory(tx: Prisma.TransactionClient, rawId: unknown) {
+  const category = await tx.category.findUnique({ where: { id: id.parse(rawId) } });
+  if (!category) throw new AppError(404, 'CATEGORY_NOT_FOUND', 'Category not found');
+  return category;
+}
+
+/** The web address stays the same, so links to the category keep working. */
+adminCoursesRouter.put('/categories/:id', async (req, res, next) => {
+  try {
+    const { name } = categorySchema.parse(req.body);
+    await prisma.$transaction(async (tx) => {
+      const category = await findCategory(tx, req.params.id);
+      const taken = await tx.category.count({
+        where: { id: { not: category.id }, name: { equals: name, mode: 'insensitive' } },
+      });
+      if (taken > 0) throw new AppError(409, 'CATEGORY_EXISTS', 'This category already exists');
+      if (name === category.name) return;
+      await tx.category.update({ where: { id: category.id }, data: { name } });
+      await audit(tx, req, 'category.renamed', { type: 'category', id: category.id }, {
+        name,
+        from: category.name,
+      });
+    });
+    res.status(204).send();
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminCoursesRouter.delete('/categories/:id', async (req, res, next) => {
+  try {
+    await prisma.$transaction(async (tx) => {
+      const category = await findCategory(tx, req.params.id);
+      const used = await tx.course.count({ where: { categoryId: category.id, deletedAt: null } });
+      if (used > 0) {
+        throw new AppError(
+          409,
+          'CATEGORY_IN_USE',
+          'Courses still use this category. Give them another one first.',
+        );
+      }
+      await tx.category.delete({ where: { id: category.id } });
+      await audit(tx, req, 'category.deleted', { type: 'category', id: category.id }, {
+        name: category.name,
+      });
+    });
+    res.status(204).send();
   } catch (err) {
     next(err);
   }
@@ -189,10 +257,7 @@ adminCoursesRouter.get('/categories', async (_req, res, next) => {
 
 adminCoursesRouter.post('/categories', async (req, res, next) => {
   try {
-    const { name } = z
-      .object({ name: z.string().trim().min(2).max(60) })
-      .strict()
-      .parse(req.body);
+    const { name } = categorySchema.parse(req.body);
     const category = await prisma.$transaction(async (tx) => {
       const existing = await tx.category.findMany({ select: { name: true, slug: true } });
       if (existing.some((c) => c.name.toLowerCase() === name.toLowerCase())) {
@@ -304,9 +369,13 @@ adminCoursesRouter.get('/courses/:id', async (req, res, next) => {
 
 adminCoursesRouter.put('/courses/:id', async (req, res, next) => {
   try {
-    const input = courseSchema.parse(req.body);
+    const { expectedPricePaise, ...body } = req.body as Record<string, unknown>;
+    const input = courseSchema.parse(body);
     const course = await prisma.$transaction(async (tx) => {
-      const before = toAdminCourse(await findCourse(tx, req.params.id));
+      const courseId = id.parse(req.params.id);
+      await tx.$queryRaw`SELECT "id" FROM "Course" WHERE "id" = ${courseId}::uuid FOR UPDATE`;
+      const before = toAdminCourse(await findCourse(tx, courseId));
+      assertPriceUnchanged(before.pricePaise, expectedPricePaise);
       const updated = await tx.course.update({
         where: { id: before.id },
         // Zod's strict schema is the allow-list of fields; anything else was already refused.
@@ -375,6 +444,7 @@ adminCoursesRouter.delete('/courses/:id', async (req, res, next) => {
         // The double hyphen can never be typed in, so the address is free for a new course.
         data: { deletedAt: new Date(), status: 'archived', slug: `${course.slug}--${course.id}` },
       });
+      await tx.priceChange.deleteMany({ where: { courseId: course.id } });
       await audit(tx, req, 'course.deleted', { type: 'course', id: course.id }, {
         title: course.title,
       });
@@ -515,10 +585,23 @@ adminCoursesRouter.put('/modules/:id/lessons/order', async (req, res, next) => {
 
 adminCoursesRouter.put('/lessons/:id', async (req, res, next) => {
   try {
-    const input = lessonSchema.parse(req.body);
+    const { moduleId, ...input } = lessonUpdateSchema.parse(req.body);
     const modules = await prisma.$transaction(async (tx) => {
       const lesson = await findLesson(tx, req.params.id);
-      await tx.lesson.update({ where: { id: lesson.id }, data: input });
+      const moving = moduleId !== undefined && moduleId !== lesson.moduleId;
+      if (moving) {
+        const target = await findModule(tx, moduleId);
+        if (target.courseId !== lesson.module.courseId) {
+          throw new AppError(400, 'INVALID_REFERENCE', 'Choose a module of the same course');
+        }
+      }
+      const last = moving
+        ? await tx.lesson.aggregate({ where: { moduleId }, _max: { position: true } })
+        : null;
+      await tx.lesson.update({
+        where: { id: lesson.id },
+        data: { ...input, ...(last && { moduleId, position: (last._max.position ?? 0) + 1 }) },
+      });
       await audit(tx, req, 'lesson.updated', { type: 'lesson', id: lesson.id }, {
         courseId: lesson.module.courseId,
         title: input.title,

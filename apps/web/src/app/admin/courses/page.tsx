@@ -1,7 +1,9 @@
 'use client';
 
+import * as React from 'react';
 import Link from 'next/link';
 import { BookOpen, Plus } from 'lucide-react';
+import { CategoriesDialog } from '@/components/admin/CategoriesDialog';
 import { ListView, type Column } from '@/components/admin/ListView';
 import { PageHeader } from '@/components/admin/PageHeader';
 import { StatusBadge, statusOptions } from '@/components/admin/StatusBadge';
@@ -36,6 +38,7 @@ const columns: Column<AdminCourseRow>[] = [
 
 export default function AdminCoursesPage() {
   const list = useList<AdminCourseRow>('/admin/courses', 'courses');
+  const [showCategories, setShowCategories] = React.useState(false);
   return (
     <DashboardShell title="Courses" navItems={ADMIN_NAV_ITEMS}>
       <div className="space-y-6">
@@ -43,11 +46,16 @@ export default function AdminCoursesPage() {
           title="Course Management"
           description="Create, edit, publish or archive courses. Changes reach the website within five minutes."
           action={
-            <Link href="/admin/courses/new">
-              <Button variant="primary" size="md" leadingIcon={<Plus className="h-4 w-4" />}>
-                Create Course
+            <div className="flex flex-wrap gap-2">
+              <Button variant="secondary" size="md" onClick={() => setShowCategories(true)}>
+                Categories
               </Button>
-            </Link>
+              <Link href="/admin/courses/new">
+                <Button variant="primary" size="md" leadingIcon={<Plus className="h-4 w-4" />}>
+                  Create Course
+                </Button>
+              </Link>
+            </div>
           }
         />
         <ListView
@@ -62,6 +70,14 @@ export default function AdminCoursesPage() {
           }}
         />
       </div>
+      {showCategories && (
+        <CategoriesDialog
+          onClose={() => {
+            setShowCategories(false);
+            list.reload();
+          }}
+        />
+      )}
     </DashboardShell>
   );
 }

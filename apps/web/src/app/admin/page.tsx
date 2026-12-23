@@ -54,7 +54,7 @@ function Overview({ data }: { data: AdminDashboard }) {
     <>
       {data.paymentsToReview > 0 && (
         <Attention href="/admin/payments/events" urgent>
-          {plural(data.paymentsToReview, 'payment message')} {recently} could not be applied and
+          {plural(data.paymentsToReview, 'payment message')} could not be applied and
           {data.paymentsToReview === 1 ? ' needs' : ' need'} a look.
         </Attention>
       )}

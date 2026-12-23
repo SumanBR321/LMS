@@ -6,6 +6,7 @@ import { toCsv } from '@jaskron/shared';
 import { createApp } from '../app.js';
 import { prisma } from '../db/prisma.js';
 import { authLimiter, contactLimiter, defaultApiLimiter } from '../middleware/rateLimit.js';
+import { applyPriceChanges } from '../modules/admin/price-changes.routes.js';
 import { publishDue } from '../modules/notifications/announcement.service.js';
 import { generateOpaqueToken, hashPassword, hashToken, signAccessToken } from '../lib/crypto.js';
 
@@ -23,7 +24,7 @@ function resetLimits() {
 
 beforeEach(async () => {
   resetLimits();
-  await prisma.$executeRaw`TRUNCATE "User", "Course", "Bundle", "Coupon", "WebhookEvent", "AuditLog", "Announcement", "SiteSetting", "ContactMessage",
+  await prisma.$executeRaw`TRUNCATE "User", "Category", "Course", "Bundle", "Coupon", "WebhookEvent", "AuditLog", "Announcement", "SiteSetting", "ContactMessage",
     "LoginThrottle" CASCADE`;
 });
 afterAll(() => prisma.$disconnect());
@@ -1065,6 +1066,142 @@ describe('Admin courses', () => {
   });
 });
 
+describe('Categories, moved lessons and planned prices', () => {
+  const at = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
+  const plan = (over: Body = {}): Body => ({
+    pricePaise: 19900,
+    compareAtPaise: 49900,
+    startsAt: at(60),
+    endsAt: at(120),
+    ...over,
+  });
+  const makeDue = (count: number) =>
+    prisma.priceChange.findMany({ orderBy: { startsAt: 'asc' }, take: count }).then((rows) =>
+      prisma.priceChange.updateMany({
+        where: { id: { in: rows.map((r) => r.id) } },
+        data: { startsAt: new Date(Date.now() - 1000) },
+      }),
+    );
+  const priceOf = async (id: string) => {
+    const c = await prisma.course.findUniqueOrThrow({ where: { id } });
+    return [Number(c.pricePaise), c.compareAtPaise === null ? null : Number(c.compareAtPaise)];
+  };
+
+  it('renames categories, and deletes only unused ones', async () => {
+    const admin = await signInAdmin();
+    const { id } = (await admin.post('/categories', { name: `Web ${crypto.randomUUID()}` })).body
+      .category;
+    const course = await createCourse();
+    await prisma.course.update({ where: { id: course.id }, data: { categoryId: id } });
+
+    expect((await admin.put(`/categories/${id}`, { name: 'Web Development' })).status).toBe(204);
+    const other = (await admin.post('/categories', { name: 'Design work' })).body.category;
+    expect((await admin.put(`/categories/${other.id}`, { name: 'web development' })).status).toBe(409);
+    expect((await admin.delete(`/categories/${id}`)).body.error.code).toBe('CATEGORY_IN_USE');
+    await prisma.course.update({ where: { id: course.id }, data: { categoryId: null } });
+    for (const unused of [id, other.id]) {
+      expect((await admin.delete(`/categories/${unused}`)).status).toBe(204);
+    }
+  });
+
+  it('moves a lesson to another module of the same course only, with its progress', async () => {
+    const admin = await signInAdmin();
+    const [user, course] = [await createUser(), await createCourse()];
+    const lesson = await createLesson(course.id);
+    const target = await createLesson(course.id);
+    const foreign = await createLesson((await createCourse()).id);
+    await prisma.lessonProgress.create({
+      data: { userId: user.id, lessonId: lesson.id, status: 'completed' },
+    });
+    const move = (moduleId: string) =>
+      admin.put(`/lessons/${lesson.id}`, {
+        title: 'Moved',
+        type: 'video',
+        durationSec: 0,
+        isFreePreview: false,
+        isRequired: true,
+        body: null,
+        moduleId,
+      });
+    expect((await move(foreign.moduleId)).status).toBe(400);
+    const { modules } = (await move(target.moduleId)).body;
+    const moved = modules.find((m: { id: string }) => m.id === target.moduleId);
+    expect(moved.lessons.map((l: { title: string }) => l.title)).toEqual(['Lesson', 'Moved']);
+    expect(await prisma.lessonProgress.count({ where: { lessonId: lesson.id } })).toBe(1);
+  });
+
+  it('starts and ends a planned price by itself, and logs it', async () => {
+    const admin = await signInAdmin();
+    const { id } = await createCourse();
+    const res = await admin.post('/price-changes', { courseId: id, ...plan() });
+    expect(res.body.changes).toMatchObject([
+      { pricePaise: 19900, compareAtPaise: 49900 },
+      { pricePaise: Number(PRICE), compareAtPaise: null },
+    ]);
+    await applyPriceChanges();
+    expect(await priceOf(id)).toEqual([Number(PRICE), null]);
+
+    await makeDue(1);
+    await Promise.all([applyPriceChanges(), applyPriceChanges()]);
+    expect(await priceOf(id)).toEqual([19900, 49900]);
+    await makeDue(1);
+    await applyPriceChanges();
+    expect(await priceOf(id)).toEqual([Number(PRICE), null]);
+    const { logs } = (await admin.get('/audit-log?area=courses')).body;
+    expect(logs.map((l: { action: string }) => l.action)).toEqual([
+      'course.planned_price_started',
+      'course.planned_price_started',
+      'course.price_planned',
+    ]);
+  });
+
+  it('ends on the last price when several are overdue', async () => {
+    const admin = await signInAdmin();
+    const { id } = await createCourse();
+    await admin.post('/price-changes', { courseId: id, ...plan() });
+    await prisma.$executeRaw`UPDATE "PriceChange" SET "startsAt" = "startsAt" - interval '1 day'`;
+    await Promise.all([applyPriceChanges(), applyPriceChanges()]);
+    await applyPriceChanges();
+    expect(await priceOf(id)).toEqual([Number(PRICE), null]);
+  });
+
+  it('refuses impossible plans', async () => {
+    const admin = await signInAdmin();
+    const course = await createCourse();
+    const bundle = await prisma.bundle.create({
+      data: { slug: 'bundle', title: 'Bundle', pricePaise: PRICE },
+    });
+    const post = (body: Body) => admin.post('/price-changes', body);
+    for (const body of [
+      { ...plan() },
+      { courseId: course.id, bundleId: bundle.id, ...plan() },
+      { courseId: course.id, ...plan({ startsAt: at(-5) }) },
+      { courseId: course.id, ...plan({ endsAt: at(30) }) },
+      { courseId: course.id, ...plan({ compareAtPaise: 100 }) },
+      { bundleId: bundle.id, ...plan() },
+      { bundleId: bundle.id, ...plan({ pricePaise: 0, compareAtPaise: null }) },
+    ]) {
+      expect((await post(body)).status, JSON.stringify(body)).toBe(400);
+    }
+    expect((await post({ courseId: crypto.randomUUID(), ...plan() })).status).toBe(404);
+    const ok = await post({ bundleId: bundle.id, ...plan({ compareAtPaise: null, endsAt: null }) });
+    expect((await admin.delete(`/price-changes/${ok.body.changes[0].id}`)).status).toBe(204);
+    expect(await prisma.priceChange.count()).toBe(0);
+  });
+
+  it('does not let an old page put an earlier price back', async () => {
+    const admin = await signInAdmin();
+    const bundle = await prisma.bundle.create({
+      data: { slug: 'bundle', title: 'Bundle', pricePaise: 20000n },
+    });
+    const details = { title: 'Bundle', slug: 'bundle', description: null, courseIds: [] };
+    const save = (expectedPricePaise: number) =>
+      admin.put(`/bundles/${bundle.id}`, { ...details, pricePaise: 10000, expectedPricePaise });
+    expect((await save(10000)).body.error.code).toBe('PRICE_CHANGED');
+    expect((await save(20000)).status).toBe(200);
+  });
+});
+
 describe('Admin bundles', () => {
   const save = (courseIds: string[], over: Body = {}): Body => ({
     title: 'Track',
@@ -1163,6 +1300,13 @@ describe('Admin students and enrollments', () => {
       ['put', `/enrollments/${enrollment.id}`],
       ['get', '/payments'],
       ['get', '/payments/events'],
+      ['put', `/payments/events/${course.id}/handled`],
+      ['get', `/enrollments/${enrollment.id}`],
+      ['get', `/price-changes?courseId=${course.id}`],
+      ['post', '/price-changes'],
+      ['delete', `/price-changes/${course.id}`],
+      ['put', `/categories/${course.id}`],
+      ['delete', `/categories/${course.id}`],
       ['get', '/audit-log'],
       ['get', '/coupons'],
       ['post', '/coupons'],
@@ -1339,6 +1483,28 @@ describe('Admin students and enrollments', () => {
     expect(await total('completed')).toBe(1);
   });
 
+  it('shows progress lesson by lesson', async () => {
+    const admin = await signInAdmin();
+    const [user, course] = [await createUser(), await createCourse()];
+    const lesson = await createLesson(course.id);
+    await createLesson(course.id);
+    const { id } = await prisma.enrollment.create({
+      data: { userId: user.id, courseId: course.id },
+    });
+    await prisma.lessonProgress.create({
+      data: { userId: user.id, lessonId: lesson.id, status: 'completed', completedAt: new Date() },
+    });
+    const { enrollment, modules, lastActiveAt } = (await admin.get(`/enrollments/${id}`)).body;
+    expect(enrollment).toMatchObject({ progressPct: 50, learner: { id: user.id } });
+    expect(lastActiveAt).not.toBeNull();
+    const lessons = modules.flatMap((m: { lessons: object[] }) => m.lessons);
+    expect(lessons).toMatchObject([
+      { completed: true, started: true },
+      { completed: false, started: false, completedAt: null },
+    ]);
+    expect((await admin.get(`/enrollments/${crypto.randomUUID()}`)).status).toBe(404);
+  });
+
   it('counts progress over required lessons only', async () => {
     const admin = await signInAdmin();
     const [learner, other] = [await createUser(), await createUser()];
@@ -1403,6 +1569,15 @@ describe('Admin dashboard, payments and audit log', () => {
       razorpayPaymentId: 'pay_lost',
     });
     expect(res.body.events[0]).not.toHaveProperty('payload');
+
+    const { id } = res.body.events[0];
+    const review = (reason: string) => admin.put(`/payments/events/${id}/handled`, { reason });
+    expect((await review('')).status).toBe(400);
+    expect((await review('Refunded in Razorpay')).status).toBe(204);
+    expect((await review('Again')).status).toBe(404);
+    expect((await admin.get('/payments/events?status=failed')).body.total).toBe(0);
+    expect((await admin.get('/payments/events?status=handled')).body.total).toBe(1);
+    expect((await admin.get('/dashboard')).body.paymentsToReview).toBe(0);
   });
 
   it('names what each audit entry was about, and offers no way to change one', async () => {

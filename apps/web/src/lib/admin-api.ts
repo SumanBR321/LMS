@@ -60,6 +60,33 @@ export interface Option {
   name: string;
 }
 
+export type Category = Option & { courseCount: number };
+
+export interface PlannedPrice {
+  id: string;
+  pricePaise: number;
+  compareAtPaise: number | null;
+  startsAt: string;
+}
+
+export interface EnrollmentProgress {
+  enrollment: AdminEnrollment;
+  lastActiveAt: string | null;
+  modules: {
+    id: string;
+    title: string;
+    lessons: {
+      id: string;
+      title: string;
+      type: CatalogLesson['type'];
+      isRequired: boolean;
+      started: boolean;
+      completed: boolean;
+      completedAt: string | null;
+    }[];
+  }[];
+}
+
 export interface AdminBundleRow {
   id: string;
   title: string;
@@ -149,7 +176,7 @@ export interface PaymentEvent {
   id: string;
   eventId: string;
   eventType: string;
-  status: 'received' | 'processed' | 'failed' | 'ignored';
+  status: 'received' | 'processed' | 'failed' | 'handled' | 'ignored';
   error: string | null;
   createdAt: string;
   razorpayOrderId: string | null;
@@ -305,14 +332,34 @@ const curriculum = (method: 'POST' | 'PUT' | 'DELETE', path: string, body?: obje
 
 export const createCourse = (title: string) =>
   send<{ course: { id: string } }>('POST', '/courses', { title }).then((res) => res.course.id);
-export const saveCourse = (id: string, details: CourseDetails) =>
-  send<{ course: AdminCourse }>('PUT', `/courses/${id}`, details).then((res) => res.course);
+/** `expectedPricePaise` is the price the editor started with, so an old page cannot undo a new price. */
+export const saveCourse = (id: string, details: CourseDetails, expectedPricePaise: number) =>
+  send<{ course: AdminCourse }>('PUT', `/courses/${id}`, { ...details, expectedPricePaise }).then((res) => res.course);
 export const setCourseStatus = (id: string, status: CourseStatus) =>
   send<{ course: AdminCourse }>('PUT', `/courses/${id}/status`, { status }).then((res) => res.course);
 export const deleteCourse = (id: string) => send<void>('DELETE', `/courses/${id}`);
 
 export const createCategory = (name: string) =>
   send<{ category: Option }>('POST', '/categories', { name }).then((res) => res.category);
+
+export const renameCategory = (id: string, name: string) =>
+  send<void>('PUT', `/categories/${id}`, { name });
+export const deleteCategory = (id: string) => send<void>('DELETE', `/categories/${id}`);
+
+export type PricedItem = { courseId: string } | { bundleId: string };
+export const planPrice = (
+  item: PricedItem,
+  plan: {
+    pricePaise: number;
+    compareAtPaise: number | null;
+    startsAt: string;
+    endsAt: string | null;
+  },
+) => send<{ changes: PlannedPrice[] }>('POST', '/price-changes', { ...item, ...plan });
+export const deletePlannedPrice = (id: string) => send<void>('DELETE', `/price-changes/${id}`);
+
+export const markEventHandled = (id: string, reason: string) =>
+  send<void>('PUT', `/payments/events/${id}/handled`, { reason });
 
 export const createModule = (courseId: string, title: string) =>
   curriculum('POST', `/courses/${courseId}/modules`, { title });
@@ -323,7 +370,8 @@ export const orderModules = (courseId: string, ids: string[]) =>
   curriculum('PUT', `/courses/${courseId}/modules/order`, { ids });
 export const createLesson = (moduleId: string, lesson: LessonInput) =>
   curriculum('POST', `/modules/${moduleId}/lessons`, lesson);
-export const saveLesson = (id: string, lesson: LessonInput) =>
+/** With another `moduleId`, the lesson moves to the end of that module. */
+export const saveLesson = (id: string, lesson: LessonInput & { moduleId?: string }) =>
   curriculum('PUT', `/lessons/${id}`, lesson);
 export const deleteLesson = (id: string) => curriculum('DELETE', `/lessons/${id}`);
 export const orderLessons = (moduleId: string, ids: string[]) =>
@@ -331,8 +379,8 @@ export const orderLessons = (moduleId: string, ids: string[]) =>
 
 export const createBundle = (title: string) =>
   send<{ bundle: { id: string } }>('POST', '/bundles', { title }).then((res) => res.bundle.id);
-export const saveBundle = (id: string, details: BundleDetails) =>
-  send<{ bundle: AdminBundle }>('PUT', `/bundles/${id}`, details).then((res) => res.bundle);
+export const saveBundle = (id: string, details: BundleDetails, expectedPricePaise: number) =>
+  send<{ bundle: AdminBundle }>('PUT', `/bundles/${id}`, { ...details, expectedPricePaise }).then((res) => res.bundle);
 export const setBundleStatus = (id: string, status: CourseStatus) =>
   send<{ bundle: AdminBundle }>('PUT', `/bundles/${id}/status`, { status }).then((res) => res.bundle);
 export const deleteBundle = (id: string) => send<void>('DELETE', `/bundles/${id}`);
@@ -384,6 +432,8 @@ export const fieldLabels: Record<string, string> = {
   outcomes: 'What learners will learn',
   requirements: 'Requirements',
   pricePaise: 'Price',
+  startsAt: 'Starts',
+  endsAt: 'Ends',
   compareAtPaise: 'Price before discount',
   accessDays: 'Days of access',
   durationSec: 'Length',

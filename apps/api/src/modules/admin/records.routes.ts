@@ -3,12 +3,15 @@ import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../../db/prisma.js';
 import { webhookPayloadSchema } from '../commerce/webhook.service.js';
-import { learnerMatches, pageOf, pageSchema, searchSchema } from './fields.js';
+import { requireCsrf } from '../../middleware/auth.js';
+import { AppError } from '../../middleware/error.js';
+import { audit } from './audit.js';
+import { id, learnerMatches, pageOf, pageSchema, reason, searchSchema } from './fields.js';
 import { orderSelect, toOrderRows } from './orders.js';
 import { learnerSelect, loadTitles } from './people.js';
 
 /**
- * Overview, payments and the audit log. Read-only: payments change only through Razorpay's verified
+ * Overview, payments and the audit log. Payments themselves change only through Razorpay's verified
  * webhook, and nothing may edit the audit log.
  */
 export const adminRecordsRouter = Router();
@@ -69,7 +72,7 @@ adminRecordsRouter.get('/dashboard', async (req, res, next) => {
         take: 5,
         select: orderSelect,
       }),
-      prisma.webhookEvent.count({ where: { status: 'failed', createdAt: inPeriod } }),
+      prisma.webhookEvent.count({ where: { status: 'failed', handledAt: null } }),
       // Suspended accounts have been dealt with.
       prisma.user.count({
         where: { deletionRequestedAt: { not: null }, status: { not: 'suspended' } },
@@ -140,9 +143,16 @@ adminRecordsRouter.get('/payments', async (req, res, next) => {
 adminRecordsRouter.get('/payments/events', async (req, res, next) => {
   try {
     const { status, ...paging } = pageSchema
-      .extend({ status: z.enum(['received', 'processed', 'failed', 'ignored']).optional() })
+      .extend({
+        status: z.enum(['received', 'processed', 'failed', 'handled', 'ignored']).optional(),
+      })
       .parse(req.query);
-    const where: Prisma.WebhookEventWhereInput = status ? { status } : {};
+    const where: Prisma.WebhookEventWhereInput =
+      status === 'handled'
+        ? { handledAt: { not: null } }
+        : status
+          ? { status, handledAt: null }
+          : {};
     const [total, events] = await Promise.all([
       prisma.webhookEvent.count({ where }),
       prisma.webhookEvent.findMany({
@@ -155,6 +165,7 @@ adminRecordsRouter.get('/payments/events', async (req, res, next) => {
           eventType: true,
           status: true,
           error: true,
+          handledAt: true,
           createdAt: true,
           payload: true,
         },
@@ -162,10 +173,11 @@ adminRecordsRouter.get('/payments/events', async (req, res, next) => {
     ]);
     res.status(200).json({
       // Only the two ids: the rest of the payload can hold a learner's bank or contact details.
-      events: events.map(({ payload, ...event }) => {
+      events: events.map(({ payload, handledAt, ...event }) => {
         const payment = webhookPayloadSchema.safeParse(payload).data?.payload?.payment?.entity;
         return {
           ...event,
+          status: handledAt ? 'handled' : event.status,
           razorpayOrderId: payment?.order_id ?? null,
           razorpayPaymentId: payment?.id ?? null,
         };
@@ -178,12 +190,36 @@ adminRecordsRouter.get('/payments/events', async (req, res, next) => {
   }
 });
 
+/** Notes that an administrator dealt with a message that could not be applied. Changes no payment. */
+adminRecordsRouter.put('/payments/events/:id/handled', requireCsrf, async (req, res, next) => {
+  try {
+    const input = z.object({ reason }).strict().parse(req.body);
+    await prisma.$transaction(async (tx) => {
+      const eventRowId = id.parse(req.params.id);
+      const done = await tx.webhookEvent.updateMany({
+        where: { id: eventRowId, status: 'failed', handledAt: null },
+        data: { handledAt: new Date() },
+      });
+      if (done.count === 0) {
+        throw new AppError(404, 'EVENT_NOT_FOUND', 'No message is waiting for review here');
+      }
+      await audit(tx, req, 'payment_message.handled', { type: 'payment', id: eventRowId }, {
+        reason: input.reason,
+      });
+    });
+    res.status(204).send();
+  } catch (err) {
+    next(err);
+  }
+});
+
 const AREAS = {
   students: ['user'],
   enrollments: ['enrollment'],
   courses: ['course', 'module', 'lesson', 'category'],
   bundles: ['bundle'],
   coupons: ['coupon'],
+  payments: ['payment'],
   announcements: ['announcement'],
   messages: ['message'],
   settings: ['settings'],

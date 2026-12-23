@@ -7,6 +7,7 @@ import type { CourseStatus } from '@jaskron/shared';
 import { CategoryField } from '@/components/admin/CategoryField';
 import { CurriculumEditor } from '@/components/admin/CurriculumEditor';
 import { BackLink, NotFoundState, Notice } from '@/components/admin/PageHeader';
+import { PlannedPrices } from '@/components/admin/PlannedPrices';
 import { StatusBadge } from '@/components/admin/StatusBadge';
 import { FormAlert } from '@/components/auth/FormAlert';
 import { LoadState } from '@/components/learner/LoadState';
@@ -127,7 +128,7 @@ function EditorContent({
       setError(result.problem);
       return false;
     }
-    const updated = await saveCourse(course.id, result.details);
+    const updated = await saveCourse(course.id, result.details, course.pricePaise);
     setCourse(updated);
     setForm(toForm(updated));
     return true;
@@ -422,6 +423,9 @@ function EditorContent({
           </div>
         )}
       </form>
+
+      {/* Outside the form above, because it has a form of its own. */}
+      {tab === 'pricing' && <PlannedPrices item={{ courseId: course.id }} />}
 
       {dialog && (
         <ConfirmDialog

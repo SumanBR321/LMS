@@ -1,9 +1,10 @@
 import { logger } from './lib/logger.js';
+import { applyPriceChanges } from './modules/admin/price-changes.routes.js';
 import { removeOldThrottles } from './modules/auth/login-throttle.js';
 import { publishDue, sendDueEmails } from './modules/notifications/announcement.service.js';
 
 /** Work without a visitor waiting for it. Each job is safe to run on several servers at once. */
-const JOBS = { publishDue, sendDueEmails, removeOldThrottles };
+const JOBS = { applyPriceChanges, publishDue, sendDueEmails, removeOldThrottles };
 
 /** Runs the jobs every 15 seconds. Returns a function that stops them. */
 export function startJobs(): () => void {

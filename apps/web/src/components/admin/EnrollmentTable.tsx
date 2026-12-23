@@ -56,7 +56,19 @@ export function enrollmentColumns(
         </>
       ),
     },
-    { header: 'Progress', right: true, cell: (e) => `${e.progressPct}%` },
+    {
+      header: 'Progress',
+      right: true,
+      cell: (e) => (
+        <Link
+          href={`/admin/enrollments/${e.id}`}
+          aria-label={`Progress of ${e.learner.fullName} in ${e.course.title}`}
+          className="font-medium text-[var(--text-link)] hover:underline"
+        >
+          {e.progressPct}%
+        </Link>
+      ),
+    },
     {
       header: 'Status',
       nowrap: true,

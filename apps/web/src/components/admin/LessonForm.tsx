@@ -19,13 +19,18 @@ export const LESSON_TYPES: { value: LessonInput['type']; label: string }[] = [
 
 export function LessonForm({
   lesson,
+  moduleId: currentModuleId,
+  modules = [],
   saving,
   onSave,
   onCancel,
 }: {
   lesson?: AdminLesson;
+  /** Where the lesson is now, and where it could move. */
+  moduleId?: string;
+  modules?: { id: string; title: string }[];
   saving: boolean;
-  onSave: (input: LessonInput) => void;
+  onSave: (input: LessonInput & { moduleId?: string }) => void;
   onCancel: () => void;
 }) {
   const [title, setTitle] = React.useState(lesson?.title ?? '');
@@ -34,6 +39,7 @@ export function LessonForm({
   const [body, setBody] = React.useState(lesson?.body ?? '');
   const [isFreePreview, setIsFreePreview] = React.useState(lesson?.isFreePreview ?? false);
   const [isRequired, setIsRequired] = React.useState(lesson?.isRequired ?? true);
+  const [moduleId, setModuleId] = React.useState(currentModuleId);
   const [problem, setProblem] = React.useState<string | null>(null);
 
   const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
@@ -51,6 +57,7 @@ export function LessonForm({
       isFreePreview,
       isRequired,
       body: type === 'text' ? body : null,
+      ...(moduleId && moduleId !== currentModuleId && { moduleId }),
     });
   };
 
@@ -104,6 +111,20 @@ export function LessonForm({
           onChange={(e) => setBody(e.target.value)}
           helperText="Shown exactly as typed, with line breaks. Formatting and HTML are not supported."
         />
+      )}
+      {modules.length > 1 && (
+        <Select
+          label="Module"
+          value={moduleId}
+          onChange={(e) => setModuleId(e.target.value)}
+          helperText="In another module, the lesson goes to the end."
+        >
+          {modules.map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.title}
+            </option>
+          ))}
+        </Select>
       )}
       <Checkbox
         label="Free preview"

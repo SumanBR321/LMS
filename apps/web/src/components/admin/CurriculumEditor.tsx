@@ -216,6 +216,8 @@ export function CurriculumEditor({
                 {isEditing('lesson', lesson.id) ? (
                   <LessonForm
                     lesson={lesson}
+                    moduleId={module.id}
+                    modules={modules}
                     saving={saving}
                     onSave={(input) => void run(saveLesson(lesson.id, input))}
                     onCancel={cancel}

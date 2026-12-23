@@ -46,6 +46,7 @@ const styles = {
     processed: ['success', 'Applied'],
     ignored: ['neutral', 'Not needed'],
     failed: ['danger', 'Needs review'],
+    handled: ['neutral', 'Reviewed'],
   },
 } satisfies Record<string, Record<string, [BadgeVariant, string]>>;
 

@@ -70,6 +70,57 @@ adminEnrollmentsRouter.get('/enrollments', async (req, res, next) => {
   }
 });
 
+/** One learner's progress in one course, lesson by lesson. */
+adminEnrollmentsRouter.get('/enrollments/:id', async (req, res, next) => {
+  try {
+    const enrollment = await prisma.enrollment.findUnique({
+      where: { id: id.parse(req.params.id) },
+      select: enrollmentSelect,
+    });
+    if (!enrollment) throw new AppError(404, 'ENROLLMENT_NOT_FOUND', 'Enrollment not found');
+    const { userId, courseId } = enrollment;
+    const modules = await prisma.module.findMany({
+      where: { courseId },
+      orderBy: { position: 'asc' },
+      select: {
+        id: true,
+        title: true,
+        lessons: {
+          orderBy: { position: 'asc' },
+          select: {
+            id: true,
+            title: true,
+            type: true,
+            isRequired: true,
+            lessonProgress: {
+              where: { userId },
+              select: { status: true, completedAt: true, updatedAt: true },
+            },
+          },
+        },
+      },
+    });
+    const activity = modules
+      .flatMap((m) => m.lessons.flatMap((l) => l.lessonProgress))
+      .map((p) => p.updatedAt.getTime());
+    res.status(200).json({
+      enrollment: (await toEnrollmentRows([enrollment]))[0],
+      lastActiveAt: activity.length > 0 ? new Date(Math.max(...activity)) : null,
+      modules: modules.map((m) => ({
+        ...m,
+        lessons: m.lessons.map(({ lessonProgress: [progress], ...lesson }) => ({
+          ...lesson,
+          started: progress !== undefined,
+          completed: progress?.status === 'completed',
+          completedAt: progress?.completedAt ?? null,
+        })),
+      })),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
 /** Gives a learner a course without payment. */
 adminEnrollmentsRouter.post('/enrollments', async (req, res, next) => {
   try {

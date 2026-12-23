@@ -6,6 +6,7 @@ import { slugify, uniqueSlug } from '../../lib/slug.js';
 import { requireCsrf } from '../../middleware/auth.js';
 import { AppError } from '../../middleware/error.js';
 import { audit } from './audit.js';
+import { assertPriceUnchanged } from './price-changes.routes.js';
 import {
   contains,
   explainDbError,
@@ -167,9 +168,13 @@ adminBundlesRouter.get('/bundles/:id', async (req, res, next) => {
 
 adminBundlesRouter.put('/bundles/:id', async (req, res, next) => {
   try {
-    const { courseIds, ...fields } = bundleSchema.parse(req.body);
+    const { expectedPricePaise, ...body } = req.body as Record<string, unknown>;
+    const { courseIds, ...fields } = bundleSchema.parse(body);
     const bundle = await prisma.$transaction(async (tx) => {
-      const before = toAdminBundle(await findBundle(tx, req.params.id));
+      const bundleId = id.parse(req.params.id);
+      await tx.$queryRaw`SELECT "id" FROM "Bundle" WHERE "id" = ${bundleId}::uuid FOR UPDATE`;
+      const before = toAdminBundle(await findBundle(tx, bundleId));
+      assertPriceUnchanged(before.pricePaise, expectedPricePaise);
       const existing = await tx.course.count({ where: { id: { in: courseIds }, deletedAt: null } });
       if (existing !== courseIds.length) {
         throw new AppError(400, 'INVALID_REFERENCE', 'One of the courses does not exist any more');

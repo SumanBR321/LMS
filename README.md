@@ -108,6 +108,8 @@ npm run db:seed:sample
 3. Under **Curriculum**, add a module, then lessons. These save immediately.
 4. Choose **Publish**. The course needs at least one lesson, and appears on the website within five minutes.
 
+**Categories** on the same page renames or deletes them. **Pricing** in the course or bundle can also plan a price for later, such as a weekend sale: choose when it starts and, if you like, when today's price returns. To move a lesson to another module, edit it and choose the module.
+
 Unpublishing or archiving a course also closes it for learners who have already joined. Courses that learners have joined cannot be deleted.
 
 ## Manage the platform
@@ -121,10 +123,11 @@ Unpublishing or archiving a course also closes it for learners who have already 
 - **Contact details:** fill in **Settings** before launch. The contact page and receipts use them, and empty ones are hidden. The same page shows whether Razorpay and email are set up, and lets you change your own password.
 - **Order numbers:** students see numbers such as `JL-000123`. Search for one under **Payments**.
 - **Give or remove access:** use **Enrollments**, or open the student. A last day of access is optional. Every change asks for a reason, which only administrators see.
+- **See how far a student is:** choose the percentage under **Enrollments** to see every lesson.
 - **Suspend a student:** open them under **Students**. They are logged out everywhere at once and cannot log in until you activate the account again.
 - **A student asks for their account to be deleted:** the dashboard shows it. Suspend the account to close it. Erasing the details is not built yet, because the company must first decide which payment records the law requires it to keep.
 - **Refund a payment:** refund it in the Razorpay dashboard, then remove the student's access under **Enrollments**. The order keeps showing as paid here.
-- **Payments that need review:** the dashboard shows a warning. Open **Payments**, then **Messages from Razorpay**, and look the payment up in the Razorpay dashboard. If it is genuine, give the student access under **Enrollments**.
+- **Payments that need review:** the dashboard shows a warning. Open **Payments**, then **Messages from Razorpay**, and look the payment up in the Razorpay dashboard. If it is genuine, give the student access under **Enrollments**. Then choose **Mark as reviewed**.
 - **Who changed what:** see **Audit Log**.
 
 ## Everyday commands
@@ -213,7 +216,7 @@ Finish the items under [Current status](#current-status) first.
 ## Keep it running
 
 - **Course and price changes** appear on the public pages within about a minute, five at most. The price charged always comes from the database.
-- **Scheduled announcements and announcement emails** are sent by the API itself, so it must run all the time. On a host that puts idle services to sleep, they wait until it wakes up. A failed email is tried five times within two hours.
+- **Planned prices, scheduled announcements and announcement emails** are handled by the API itself, so it must run all the time. On a host that puts idle services to sleep, they wait until it wakes up. A failed email is tried five times within two hours.
 - **Backups:** practise restoring one before launch and a few times a year.
 - **Payments needing attention:** a payment that does not match its order is not applied automatically. The admin dashboard shows a warning, and **Payments**, **Messages from Razorpay** says why. The API log also has `Razorpay webhook needs manual review`.
 - **Updates:** run `npm audit` monthly, update, then run the tests.

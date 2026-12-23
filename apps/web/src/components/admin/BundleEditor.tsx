@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { formatInrFromPaise, type CourseStatus } from '@jaskron/shared';
 import { BackLink, NotFoundState, Notice } from '@/components/admin/PageHeader';
 import { Picked, SearchPicker } from '@/components/admin/SearchPicker';
+import { PlannedPrices } from '@/components/admin/PlannedPrices';
 import { StatusBadge } from '@/components/admin/StatusBadge';
 import { FormAlert } from '@/components/auth/FormAlert';
 import { LoadState } from '@/components/learner/LoadState';
@@ -107,13 +108,17 @@ function EditorContent({ initial }: { initial: AdminBundle }) {
       setError('Enter the price in rupees, such as 4999.');
       return false;
     }
-    const updated = await saveBundle(bundle.id, {
-      title: form.title,
-      slug: form.slug,
-      description: form.description,
-      pricePaise,
-      courseIds: form.courses.map((c) => c.id),
-    });
+    const updated = await saveBundle(
+      bundle.id,
+      {
+        title: form.title,
+        slug: form.slug,
+        description: form.description,
+        pricePaise,
+        courseIds: form.courses.map((c) => c.id),
+      },
+      bundle.pricePaise,
+    );
     setBundle(updated);
     setForm(toForm(updated));
     return true;
@@ -316,6 +321,8 @@ function EditorContent({ initial }: { initial: AdminBundle }) {
           <PriceComparison courses={form.courses} price={form.price} />
         </Card>
       </form>
+
+      <PlannedPrices item={{ bundleId: bundle.id }} />
 
       <Card className="space-y-4">
         <h3 className="text-base font-semibold text-[var(--text-heading)]">Availability</h3>
