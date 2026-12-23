@@ -11,29 +11,15 @@ import {
   getMyCourses,
   getUpcomingSessions,
   isLessonDone,
+  loadLesson,
   progressModules,
   summarizeProgress,
 } from './enrollment.service.js';
+import { assertQuizPassed } from './quiz.service.js';
 
 export const learningRouter = Router();
 
 const idSchema = z.string().uuid();
-
-/** Finds a lesson the user may open. Lessons of unpublished courses do not exist for learners. */
-async function loadLesson(userId: string, rawId: unknown, options = { allowPreview: false }) {
-  const lesson = await prisma.lesson.findFirst({
-    where: {
-      id: idSchema.parse(rawId),
-      module: { course: { status: 'published', deletedAt: null } },
-    },
-    include: { module: { select: { courseId: true } }, videoAsset: true },
-  });
-  if (!lesson) throw new AppError(404, 'LESSON_NOT_FOUND', 'Lesson not found');
-  if (!(options.allowPreview && lesson.isFreePreview)) {
-    await assertActiveEnrollment(userId, lesson.module.courseId);
-  }
-  return lesson;
-}
 
 learningRouter.post('/courses/:id/enroll', requireAuth, requireCsrf, async (req, res, next) => {
   try {
@@ -115,7 +101,12 @@ learningRouter.get('/courses/:slug/learn', requireAuth, async (req, res, next) =
             ...select,
             lessons: {
               ...select.lessons,
-              select: { ...select.lessons.select, type: true, body: true },
+              select: {
+                ...select.lessons.select,
+                type: true,
+                body: true,
+                quiz: { select: { id: true } },
+              },
             },
           },
         },
@@ -129,8 +120,9 @@ learningRouter.get('/courses/:slug/learn', requireAuth, async (req, res, next) =
         ...course,
         modules: course.modules.map((m) => ({
           ...m,
-          lessons: m.lessons.map(({ lessonProgress, ...lesson }) => ({
+          lessons: m.lessons.map(({ lessonProgress, quiz, ...lesson }) => ({
             ...lesson,
+            hasQuiz: quiz !== null,
             completed: isLessonDone({ lessonProgress }),
           })),
         })),
@@ -195,6 +187,7 @@ learningRouter.post('/lessons/:id/complete', requireAuth, requireCsrf, async (re
   try {
     const userId = req.auth!.sub;
     const lesson = await loadLesson(userId, req.params.id);
+    await assertQuizPassed(userId, lesson.id);
     const progress = await completeLesson(userId, lesson.id, lesson.module.courseId);
     res.status(200).json({ progress });
   } catch (err) {

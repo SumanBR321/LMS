@@ -83,8 +83,31 @@ export interface EnrollmentProgress {
       started: boolean;
       completed: boolean;
       completedAt: string | null;
+      quizAttempts: number;
+      bestScorePct: number | null;
     }[];
   }[];
+}
+
+export interface QuizQuestionInput {
+  prompt: string;
+  options: string[];
+  /** The position of the right option. */
+  correct: number;
+  explanation: string | null;
+}
+
+export interface QuizInput {
+  passingPct: number;
+  durationMin: number | null;
+  maxAttempts: number | null;
+  questions: QuizQuestionInput[];
+}
+
+export interface AdminQuiz {
+  lesson: { id: string; title: string; courseId: string; courseTitle: string };
+  quiz: QuizInput | null;
+  results: { attempts: number; learners: number; passed: number };
 }
 
 export interface AdminBundleRow {
@@ -430,6 +453,9 @@ export const saveAnnouncement = (id: string, input: AnnouncementInput) =>
   send<{ announcement: AdminAnnouncement }>('PUT', `/announcements/${id}`, input);
 export const deleteAnnouncement = (id: string) => send<void>('DELETE', `/announcements/${id}`);
 
+export const saveQuiz = (lessonId: string, input: QuizInput) =>
+  send<void>('PUT', `/lessons/${lessonId}/quiz`, input);
+
 export const createSession = (input: SessionInput) => send<void>('POST', '/live-sessions', input);
 export const saveSession = (id: string, input: SessionInput) =>
   send<void>('PUT', `/live-sessions/${id}`, input);
@@ -477,6 +503,9 @@ export const fieldLabels: Record<string, string> = {
   courseId: 'Course',
   durationMin: 'Length',
   joinUrl: 'Meeting link',
+  questions: 'Questions',
+  passingPct: 'Score to pass',
+  maxAttempts: 'Attempts',
   sendEmail: 'Email',
   publishAt: 'Time',
   supportEmail: 'Support email',

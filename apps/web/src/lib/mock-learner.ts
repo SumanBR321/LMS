@@ -9,24 +9,6 @@ export interface AssignmentItem {
   instructions: string;
 }
 
-export interface QuizQuestion {
-  id: string;
-  prompt: string;
-  options: string[];
-  correctIndex: number;
-  explanation: string;
-}
-
-export interface AssessmentItem {
-  id: string;
-  courseTitle: string;
-  title: string;
-  durationMin: number;
-  status: 'available' | 'completed';
-  scorePct?: number;
-  questions: QuizQuestion[];
-}
-
 export const ASSIGNMENTS: AssignmentItem[] = [
   {
     id: 'asg-1',
@@ -56,66 +38,6 @@ export const ASSIGNMENTS: AssignmentItem[] = [
     feedback: 'Clean pipeline separation between train and validation folds. Great write-up.',
     instructions:
       'Identify target leakage in the baseline preprocessing script and refactor using scikit-learn Pipelines.',
-  },
-];
-
-export const ASSESSMENTS: AssessmentItem[] = [
-  {
-    id: 'quiz-1',
-    courseTitle: 'Cybersecurity & Ethical Hacking',
-    title: 'Module 2 & 3 Security Checkpoint',
-    durationMin: 15,
-    status: 'available',
-    questions: [
-      {
-        id: 'q1',
-        prompt: 'Which cookie attribute prevents client-side JavaScript from reading session tokens?',
-        options: ['SameSite=None', 'HttpOnly', 'Path=/', 'Max-Age'],
-        correctIndex: 1,
-        explanation: 'HttpOnly prevents document.cookie access from JavaScript, reducing XSS token theft.',
-      },
-      {
-        id: 'q2',
-        prompt: 'What is the authoritative source of truth for activating a course enrollment after Razorpay payment?',
-        options: [
-          'Client redirect query parameter',
-          'Browser localStorage flag',
-          'Signature-verified backend webhook',
-          'Razorpay modal close event',
-        ],
-        correctIndex: 2,
-        explanation: 'Only a backend signature-verified webhook may unlock course access.',
-      },
-      {
-        id: 'q3',
-        prompt: 'Which query technique prevents SQL injection when accepting user filters?',
-        options: [
-          'String concatenation with escape()',
-          'Parameterized queries / ORM bindings',
-          'Base64 encoding inputs',
-          'Client-side regex validation only',
-        ],
-        correctIndex: 1,
-        explanation: 'Parameterized queries separate SQL structure from untrusted input values.',
-      },
-    ],
-  },
-  {
-    id: 'quiz-2',
-    courseTitle: 'AI & Machine Learning Fundamentals',
-    title: 'Model Evaluation Quiz',
-    durationMin: 20,
-    status: 'completed',
-    scorePct: 90,
-    questions: [
-      {
-        id: 'q4',
-        prompt: 'Which metric is preferred when false negatives carry high cost on an imbalanced dataset?',
-        options: ['Accuracy', 'Recall', 'R-squared', 'Mean Absolute Error'],
-        correctIndex: 1,
-        explanation: 'Recall measures how many actual positives were correctly identified.',
-      },
-    ],
   },
 ];
 

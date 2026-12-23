@@ -1,4 +1,5 @@
 import type { Prisma } from '@prisma/client';
+import { z } from 'zod';
 import { prisma } from '../../db/prisma.js';
 import { AppError } from '../../middleware/error.js';
 
@@ -226,4 +227,24 @@ export async function getUpcomingSessions(userId: string) {
       courseTitle: course.title,
       instructorName: course.instructor?.fullName ?? null,
     }));
+}
+
+/** Finds a lesson the user may open. Lessons of unpublished courses do not exist for learners. */
+export async function loadLesson(
+  userId: string,
+  rawId: unknown,
+  options = { allowPreview: false },
+) {
+  const lesson = await prisma.lesson.findFirst({
+    where: {
+      id: z.string().uuid().parse(rawId),
+      module: { course: { status: 'published', deletedAt: null } },
+    },
+    include: { module: { select: { courseId: true } }, videoAsset: true },
+  });
+  if (!lesson) throw new AppError(404, 'LESSON_NOT_FOUND', 'Lesson not found');
+  if (!(options.allowPreview && lesson.isFreePreview)) {
+    await assertActiveEnrollment(userId, lesson.module.courseId);
+  }
+  return lesson;
 }

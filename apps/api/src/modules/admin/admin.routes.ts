@@ -8,6 +8,7 @@ import { adminEnrollmentsRouter } from './enrollments.routes.js';
 import { adminLiveSessionsRouter } from './live-sessions.routes.js';
 import { adminMessagesRouter } from './messages.routes.js';
 import { adminPriceChangesRouter } from './price-changes.routes.js';
+import { adminQuizzesRouter } from './quizzes.routes.js';
 import { adminRecordsRouter } from './records.routes.js';
 import { adminReportsRouter } from './reports.routes.js';
 import { adminSettingsRouter } from './settings.routes.js';
@@ -19,6 +20,7 @@ export const adminRouter = Router();
 adminRouter.use(requireAuth, requireRole('admin'));
 adminRouter.use(
   adminCoursesRouter,
+  adminQuizzesRouter,
   adminBundlesRouter,
   adminPriceChangesRouter,
   adminCouponsRouter,

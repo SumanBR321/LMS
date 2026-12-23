@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { BookOpen, CheckCircle2, ChevronLeft, ChevronRight } from 'lucide-react';
 import { FormAlert } from '@/components/auth/FormAlert';
 import { usePlayer } from '@/components/player/CoursePlayer';
+import { QuizPanel } from '@/components/player/QuizPanel';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/Feedback';
@@ -66,6 +67,7 @@ export function LessonView({ lessonId }: { lessonId: string }) {
       />
     );
   }
+  const isQuiz = lesson.type === 'quiz' && lesson.hasQuiz;
   const previous = lessons[index - 1];
   const next = lessons[index + 1];
 
@@ -93,7 +95,8 @@ export function LessonView({ lessonId }: { lessonId: string }) {
         </div>
       )}
 
-      {!lesson.body && (
+      {isQuiz && <QuizPanel lessonId={lesson.id} onPassed={() => markComplete(lesson.id)} />}
+      {!isQuiz && !lesson.body && (
         <div className="flex aspect-video flex-col items-center justify-center rounded-[var(--radius-lg)] bg-[var(--navy-950)] px-6 text-center">
           <p className="text-lg font-semibold text-[var(--white)]">{lesson.title}</p>
           <p className="mt-2 text-sm text-[var(--slate-300)]">{notReady[lesson.type]}</p>
@@ -112,6 +115,10 @@ export function LessonView({ lessonId }: { lessonId: string }) {
             <span className="inline-flex h-10 items-center gap-2 text-sm font-semibold text-[#0A7C34]">
               <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
               Completed
+            </span>
+          ) : isQuiz ? (
+            <span className="text-sm text-[var(--text-secondary)]">
+              Pass the quiz to complete this lesson
             </span>
           ) : (
             <Button variant="primary" size="md" loading={saving} onClick={() => void handleComplete()}>
@@ -135,7 +142,7 @@ export function LessonView({ lessonId }: { lessonId: string }) {
                 size="sm"
                 leadingIcon={<ChevronLeft className="h-4 w-4" aria-hidden="true" />}
               >
-                Previous
+                Previous lesson
               </Button>
             </Link>
           ) : (

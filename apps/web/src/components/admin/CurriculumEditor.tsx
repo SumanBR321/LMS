@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import Link from 'next/link';
 import { ArrowDown, ArrowUp, Pencil, Plus, Trash2 } from 'lucide-react';
 import { LESSON_TYPES, LessonForm } from '@/components/admin/LessonForm';
 import { FormAlert } from '@/components/auth/FormAlert';
@@ -241,6 +242,15 @@ export function CurriculumEditor({
                       </p>
                     </div>
                     <div className="flex items-center">
+                      {lesson.type === 'quiz' && (
+                        <Link
+                          href={`/admin/courses/${courseId}/quiz/${lesson.id}`}
+                          aria-label={`Questions of ${lesson.title}`}
+                          className="mr-2 text-sm font-medium text-[var(--text-link)] hover:underline"
+                        >
+                          Questions
+                        </Link>
+                      )}
                       <IconButton
                         label={`Move ${lesson.title} up`}
                         icon={ArrowUp}

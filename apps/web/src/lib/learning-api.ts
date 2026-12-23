@@ -63,6 +63,8 @@ export interface PlayerLesson {
   isRequired: boolean;
   body: string | null;
   completed: boolean;
+  /** False for a quiz lesson whose questions are not written yet. */
+  hasQuiz: boolean;
 }
 
 export interface PlayerCourse {
@@ -93,6 +95,72 @@ export const completeLesson = (lessonId: string) =>
   apiClient<{ progress: CourseProgress }>(`/lessons/${lessonId}/complete`, {
     method: 'POST',
   }).then((res) => res.progress);
+
+export interface QuizOverview {
+  questionCount: number;
+  passingPct: number;
+  durationMin: number | null;
+  maxAttempts: number | null;
+  /** Null when there is no limit. */
+  attemptsLeft: number | null;
+  /** There is an attempt that can be continued. */
+  inProgress: boolean;
+  passed: boolean;
+  /** Finished attempts, newest first. */
+  attempts: { id: string; submittedAt: string; scorePct: number; passed: boolean }[];
+}
+
+export interface OpenAttempt {
+  id: string;
+  finished: false;
+  /** Null when there is no time limit. */
+  secondsLeft: number | null;
+  answers: (number | null)[];
+  questions: { prompt: string; options: string[] }[];
+}
+
+export interface FinishedAttempt {
+  id: string;
+  finished: true;
+  scorePct: number;
+  correctCount: number;
+  passed: boolean;
+  passingPct: number;
+  submittedAt: string;
+  questions: {
+    prompt: string;
+    options: string[];
+    chosen: number | null;
+    right: boolean;
+    /** Null while the learner can still try again. */
+    correct: number | null;
+    explanation: string | null;
+  }[];
+}
+
+export type QuizAttempt = OpenAttempt | FinishedAttempt;
+
+export interface MyQuiz {
+  lessonId: string;
+  title: string;
+  course: { title: string; slug: string };
+  overview: QuizOverview;
+}
+
+const attempt = (method: 'GET' | 'POST', path: string, body?: object) =>
+  apiClient<{ attempt: QuizAttempt }>(path, { method, body: body && JSON.stringify(body) }).then(
+    (res) => res.attempt,
+  );
+/** Starts an attempt, or continues the open one. */
+export const startQuiz = (lessonId: string) => attempt('POST', `/lessons/${lessonId}/quiz/attempts`);
+export const fetchAttempt = (id: string) => attempt('GET', `/quiz-attempts/${id}`);
+export const submitQuiz = (id: string, answers: (number | null)[]) =>
+  attempt('POST', `/quiz-attempts/${id}/submit`, { answers });
+export const saveAnswers = (id: string, answers: (number | null)[]) =>
+  apiClient<void>(`/quiz-attempts/${id}/answers`, {
+    method: 'PUT',
+    body: JSON.stringify({ answers }),
+  });
 
 export const markRead = (id: string) =>
   apiClient<void>(`/me/notifications/${id}/read`, { method: 'PUT' });

@@ -1340,6 +1340,8 @@ describe('Admin students and enrollments', () => {
       ['post', '/announcements'],
       ['put', `/announcements/${course.id}`],
       ['delete', `/announcements/${course.id}`],
+      ['get', `/lessons/${course.id}/quiz`],
+      ['put', `/lessons/${course.id}/quiz`],
       ['get', '/live-sessions'],
       ['post', '/live-sessions'],
       ['put', `/live-sessions/${course.id}`],
@@ -2091,6 +2093,156 @@ describe('Announcements', () => {
       .put('/api/v1/me/notifications/read')
       .set('Cookie', cookiesFor(other));
     expect(noCsrf.status).toBe(403);
+  });
+});
+
+describe('Quizzes', () => {
+  const QUESTIONS = [
+    { prompt: 'Two plus two?', options: ['3', '4'], correct: 1, explanation: 'Count them.' },
+    { prompt: 'Sky?', options: ['Blue', 'Green', 'Red'], correct: 0, explanation: null },
+  ];
+  async function setUp(settings: Body = {}) {
+    const admin = await signInAdmin();
+    const [learner, course] = [await createUser(), await createCourse()];
+    const lesson = await createLesson(course.id);
+    await prisma.lesson.update({ where: { id: lesson.id }, data: { type: 'quiz' } });
+    await prisma.enrollment.create({ data: { userId: learner.id, courseId: course.id } });
+    const input = (over: Body = {}): Body => ({
+      passingPct: 60,
+      durationMin: null,
+      maxAttempts: null,
+      questions: QUESTIONS,
+      ...over,
+    });
+    const save = (over: Body = {}) => admin.put(`/lessons/${lesson.id}/quiz`, input(over));
+    expect((await save(settings)).status).toBe(204);
+    const call = (user: { id: string; role: UserRole }) => (
+      method: 'get' | 'post' | 'put',
+      path: string,
+      body?: Body,
+    ) =>
+      request(app)
+        [method](`/api/v1${path}`)
+        .set('Cookie', cookiesFor(user))
+        .set('X-CSRF-Token', CSRF)
+        .send(body);
+    const as = call(learner);
+    const start = async () => (await as('post', `/lessons/${lesson.id}/quiz/attempts`)).body.attempt;
+    const submit = (id: string, answers: (number | null)[]) =>
+      as('post', `/quiz-attempts/${id}/submit`, { answers });
+    const overview = async () => (await as('get', `/lessons/${lesson.id}/quiz`)).body.overview;
+    return { admin, learner, course, lesson, save, call, as, start, submit, overview };
+  }
+
+  it('never sends right answers before the learner is done with the quiz', async () => {
+    const { as, start, submit, lesson } = await setUp();
+    const started = await as('post', `/lessons/${lesson.id}/quiz/attempts`);
+    for (const secret of ['correct', 'explanation', 'Count them']) {
+      expect(started.text).not.toContain(secret);
+    }
+    const { id } = started.body.attempt;
+    const failed = (await submit(id, [0, 0])).body.attempt;
+    expect(failed).toMatchObject({ scorePct: 50, passed: false, correctCount: 1 });
+    expect(failed.questions[0]).toMatchObject({ right: false, correct: null, explanation: null });
+
+    const passed = (await submit((await start()).id, [1, 0])).body.attempt;
+    expect(passed).toMatchObject({ scorePct: 100, passed: true });
+    expect(passed.questions[0]).toMatchObject({ correct: 1, explanation: 'Count them.' });
+    expect((await as('get', `/quiz-attempts/${id}`)).body.attempt.questions[0].correct).toBe(1);
+  });
+
+  it('completes the lesson by passing, never by clicking', async () => {
+    const { as, start, submit, lesson, learner } = await setUp();
+    const click = () => as('post', `/lessons/${lesson.id}/complete`);
+    expect((await click()).body.error.code).toBe('QUIZ_NOT_PASSED');
+    await submit((await start()).id, [0, 1]);
+    expect((await click()).status).toBe(409);
+    await submit((await start()).id, [1, 0]);
+    const enrollment = await prisma.enrollment.findFirstOrThrow({ where: { userId: learner.id } });
+    expect(enrollment.status).toBe('completed');
+    expect((await click()).status).toBe(200);
+  });
+
+  it('opens one attempt at a time, and counts them', async () => {
+    const { as, start, submit, overview, lesson } = await setUp({ maxAttempts: 2 });
+    const both = await Promise.all([start(), start()]);
+    expect(both[0].id).toBe(both[1].id);
+    await as('put', `/quiz-attempts/${both[0].id}/answers`, { answers: [1, null] });
+    expect((await start()).answers).toEqual([1, null]);
+
+    const [first, second] = await Promise.all([
+      submit(both[0].id, [0, 1]),
+      submit(both[0].id, [0, 1]),
+    ]);
+    expect([first.status, second.status]).toEqual([200, 200]);
+    expect(await overview()).toMatchObject({ attemptsLeft: 1, inProgress: false });
+    // Handing in again cannot improve the result.
+    expect((await submit(both[0].id, [1, 0])).body.attempt.scorePct).toBe(0);
+    const last = (await submit((await start()).id, [0, 1])).body.attempt;
+    expect(last.questions[0].correct).toBe(1);
+    const none = await as('post', `/lessons/${lesson.id}/quiz/attempts`);
+    expect(none.body.error.code).toBe('NO_ATTEMPTS_LEFT');
+  });
+
+  it('keeps the time itself, and scores what was saved when it runs out', async () => {
+    const { as, start, submit, overview } = await setUp({ durationMin: 10 });
+    const { id, secondsLeft } = await start();
+    expect(secondsLeft).toBeGreaterThan(590);
+    await as('put', `/quiz-attempts/${id}/answers`, { answers: [1, null] });
+    await prisma.quizAttempt.updateMany({ data: { expiresAt: new Date(Date.now() - 60_000) } });
+    const late = (await submit(id, [1, 0])).body.attempt;
+    expect(late).toMatchObject({ finished: true, scorePct: 50, passed: false });
+    expect(await overview()).toMatchObject({ inProgress: false, passed: false });
+  });
+
+  it('keeps the questions of an attempt when the quiz changes', async () => {
+    const { start, submit, save } = await setUp();
+    const { id } = await start();
+    await save({ passingPct: 100, questions: [QUESTIONS[1]] });
+    const { attempt } = (await submit(id, [1, 1])).body;
+    expect(attempt).toMatchObject({ scorePct: 50, passingPct: 60 });
+    expect(attempt.questions).toHaveLength(2);
+  });
+
+  it("refuses strangers, other people's attempts and impossible answers", async () => {
+    const { as, call, start, submit, lesson, learner, course } = await setUp();
+    const stranger = call(await createUser());
+    expect((await stranger('post', `/lessons/${lesson.id}/quiz/attempts`)).status).toBe(403);
+    expect((await stranger('get', '/me/quizzes')).body.quizzes).toEqual([]);
+    const { id } = await start();
+    const classmate = await createUser();
+    await prisma.enrollment.create({ data: { userId: classmate.id, courseId: course.id } });
+    expect((await call(classmate)('get', `/quiz-attempts/${id}`)).status).toBe(404);
+    for (const answers of [[1], [1, 0, 0], [1, 9], [1, -1], ['1', 0]]) {
+      expect((await submit(id, answers as number[])).status, String(answers)).toBe(400);
+    }
+    expect((await as('get', '/me/quizzes')).body.quizzes).toMatchObject([
+      { lessonId: lesson.id, overview: { inProgress: true } },
+    ]);
+    await prisma.enrollment.updateMany({
+      where: { userId: learner.id },
+      data: { status: 'revoked' },
+    });
+    expect((await submit(id, [1, 0])).status).toBe(403);
+    expect((await request(app).get('/api/v1/me/quizzes')).status).toBe(401);
+  });
+
+  it('refuses broken quizzes, and quizzes on other lessons', async () => {
+    const { admin, course, save } = await setUp();
+    const question = (over: Body) => ({ questions: [{ ...QUESTIONS[0], ...over }] });
+    for (const over of [
+      { questions: [] },
+      question({ correct: 2 }),
+      question({ options: ['one'] }),
+      question({ options: ['same', 'same'] }),
+      question({ prompt: ' ' }),
+      { passingPct: 0 },
+      { durationMin: 0 },
+    ]) {
+      expect((await save(over)).status, JSON.stringify(over)).toBe(400);
+    }
+    const video = await createLesson(course.id);
+    expect((await admin.get(`/lessons/${video.id}/quiz`)).status).toBe(404);
   });
 });
 

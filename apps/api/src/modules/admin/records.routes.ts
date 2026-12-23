@@ -216,7 +216,7 @@ adminRecordsRouter.put('/payments/events/:id/handled', requireCsrf, async (req, 
 const AREAS = {
   students: ['user'],
   enrollments: ['enrollment'],
-  courses: ['course', 'module', 'lesson', 'category'],
+  courses: ['course', 'module', 'lesson', 'quiz', 'category'],
   bundles: ['bundle'],
   coupons: ['coupon'],
   payments: ['payment'],

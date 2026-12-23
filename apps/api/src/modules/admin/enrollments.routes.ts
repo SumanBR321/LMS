@@ -98,6 +98,15 @@ adminEnrollmentsRouter.get('/enrollments/:id', async (req, res, next) => {
               where: { userId },
               select: { status: true, completedAt: true, updatedAt: true },
             },
+            quiz: {
+              select: {
+                attempts: {
+                  where: { userId, submittedAt: { not: null } },
+                  orderBy: { scorePct: 'desc' },
+                  select: { scorePct: true },
+                },
+              },
+            },
           },
         },
       },
@@ -110,8 +119,10 @@ adminEnrollmentsRouter.get('/enrollments/:id', async (req, res, next) => {
       lastActiveAt: activity.length > 0 ? new Date(Math.max(...activity)) : null,
       modules: modules.map((m) => ({
         ...m,
-        lessons: m.lessons.map(({ lessonProgress: [progress], ...lesson }) => ({
+        lessons: m.lessons.map(({ lessonProgress: [progress], quiz, ...lesson }) => ({
           ...lesson,
+          quizAttempts: quiz?.attempts.length ?? 0,
+          bestScorePct: quiz?.attempts[0]?.scorePct ?? null,
           started: progress !== undefined,
           completed: progress?.status === 'completed',
           completedAt: progress?.completedAt ?? null,

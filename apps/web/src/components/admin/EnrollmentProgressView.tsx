@@ -12,7 +12,7 @@ import { Card } from '@/components/ui/Card';
 import { ProgressBar } from '@/components/ui/ProgressBar';
 import type { EnrollmentProgress } from '@/lib/admin-api';
 import { ApiError } from '@/lib/api-client';
-import { formatDate } from '@/lib/catalog-format';
+import { formatDate, plural } from '@/lib/catalog-format';
 import { useApi } from '@/lib/use-api';
 
 type Lesson = EnrollmentProgress['modules'][number]['lessons'][number];
@@ -88,6 +88,8 @@ export function EnrollmentProgressView({ id }: { id: string }) {
                         text,
                         LESSON_TYPES.find((t) => t.value === lesson.type)?.label,
                         !lesson.isRequired && 'Optional',
+                        lesson.bestScorePct !== null &&
+                          `Best score ${lesson.bestScorePct}% in ${plural(lesson.quizAttempts, 'attempt')}`,
                       ]
                         .filter(Boolean)
                         .join(' · ')}

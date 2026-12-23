@@ -254,6 +254,7 @@ model Lesson {
   videoAsset     VideoAsset?      @relation(fields: [videoAssetId], references: [id], onDelete: SetNull)
   materials      Material[]
   lessonProgress LessonProgress[]
+  quiz           Quiz?
 
   @@index([moduleId])
 }
@@ -480,58 +481,43 @@ model LessonProgress {
   @@index([userId, lessonId])
 }
 
+/// The questions of a quiz lesson. The title is the lesson's.
 model Quiz {
   id          String   @id @default(uuid()) @db.Uuid
-  courseId    String   @db.Uuid
-  title       String
-  durationMin Int      @default(15)
+  lessonId    String   @unique @db.Uuid
   passingPct  Int      @default(70)
+  /// Empty means no limit
+  durationMin Int?
+  maxAttempts Int?
+  /// `[{ prompt, options, correct, explanation }]`, checked when it is saved
+  questions   Json
   createdAt   DateTime @default(now()) @db.Timestamptz
+  updatedAt   DateTime @updatedAt @db.Timestamptz
 
-  questions Question[]
-  attempts  QuizAttempt[]
-}
-
-model Question {
-  id          String  @id @default(uuid()) @db.Uuid
-  quizId      String  @db.Uuid
-  prompt      String
-  explanation String?
-  position    Int
-
-  quiz    Quiz             @relation(fields: [quizId], references: [id], onDelete: Cascade)
-  options QuestionOption[]
-}
-
-model QuestionOption {
-  id         String  @id @default(uuid()) @db.Uuid
-  questionId String  @db.Uuid
-  label      String
-  isCorrect  Boolean @default(false)
-
-  question Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  lesson   Lesson        @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  attempts QuizAttempt[]
 }
 
 model QuizAttempt {
-  id          String    @id @default(uuid()) @db.Uuid
-  quizId      String    @db.Uuid
-  userId      String    @db.Uuid
-  scorePct    Int?
-  submittedAt DateTime? @db.Timestamptz
-  createdAt   DateTime  @default(now()) @db.Timestamptz
+  id           String    @id @default(uuid()) @db.Uuid
+  quizId       String    @db.Uuid
+  userId       String    @db.Uuid
+  /// The questions as they were at the start, so that later edits do not change a result
+  questions    Json
+  /// One entry per question: the chosen option, or null
+  answers      Json
+  passingPct   Int
+  startedAt    DateTime  @default(now()) @db.Timestamptz
+  expiresAt    DateTime? @db.Timestamptz
+  submittedAt  DateTime? @db.Timestamptz
+  correctCount Int?
+  scorePct     Int?
+  passed       Boolean?
 
-  quiz    Quiz            @relation(fields: [quizId], references: [id], onDelete: Cascade)
-  user    User            @relation(fields: [userId], references: [id], onDelete: Cascade)
-  answers AttemptAnswer[]
-}
+  quiz Quiz @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-model AttemptAnswer {
-  id         String @id @default(uuid()) @db.Uuid
-  attemptId  String @db.Uuid
-  questionId String @db.Uuid
-  optionId   String @db.Uuid
-
-  attempt QuizAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  @@index([userId, quizId])
 }
 
 model Assignment {

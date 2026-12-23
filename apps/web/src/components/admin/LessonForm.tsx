@@ -85,7 +85,9 @@ export function LessonForm({
           helperText={
             type === 'text'
               ? undefined
-              : 'Files, videos and quizzes cannot be added yet. Learners see "not available yet".'
+              : type === 'quiz'
+                ? 'Save the lesson, then choose Questions next to it.'
+                : 'These cannot be added yet. Learners see "not available yet".'
           }
         >
           {LESSON_TYPES.map((t) => (

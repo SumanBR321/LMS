@@ -23,10 +23,10 @@ The platform is still being built and is **not ready for real customers**.
 | Home, course and bundle pages, course search | Show the published courses in the database |
 | Free courses, learner dashboard, My Courses, progress, live sessions, certificates list | Working from website to database |
 | A learner's orders and receipts, notifications, settings | Working from website to database. Receipts are not tax invoices |
-| Course player | Lessons, progress and completion work. Text lessons show their text; videos, documents, quizzes and assignments show "not available yet" |
-| Admin: courses, categories, modules and lessons | Working from website to database. Text lessons only: videos and files cannot be uploaded yet |
+| Course player | Lessons, progress and completion work. Text lessons and quizzes work; videos, documents and assignments show "not available yet" |
+| Admin: courses, categories, modules and lessons | Working from website to database. Text lessons and quizzes only: videos and files cannot be uploaded yet |
 | Admin: dashboard, bundles, coupons, live sessions, students, enrollments, payments, reports, announcements, settings, audit log | Working from website to database. Refunds are made in Razorpay, not here |
-| Assignments, assessments, resources, and the admin pages for content library and certificates | Only open to the right signed-in user, but their content is still sample data |
+| Assignments, resources, and the admin pages for content library and certificates | Only open to the right signed-in user, but their content is still sample data |
 | Contact page, certificate check | Working. Messages appear under **Messages** and are emailed to the support address. Certificates cannot be issued yet |
 | Deleting a learner's account | Learners can ask, and administrators see the request. Erasing the personal details is not built |
 | Checkout page | Shows the real item and price and checks coupons, but the payment itself is a demo |
@@ -109,6 +109,8 @@ npm run db:seed:sample
 4. Choose **Publish**. The course needs at least one lesson, and appears on the website within five minutes.
 
 **Categories** on the same page renames or deletes them. **Pricing** in the course or bundle can also plan a price for later, such as a weekend sale: choose when it starts and, if you like, when today's price returns. To move a lesson to another module, edit it and choose the module.
+
+**Quizzes:** add a lesson of the type **Quiz**, then choose **Questions** next to it. Set the score to pass, and a time limit or number of attempts if you like. Students complete the lesson by passing. They see the right answers once they pass or run out of attempts.
 
 Unpublishing or archiving a course also closes it for learners who have already joined. Courses that learners have joined cannot be deleted.
 
