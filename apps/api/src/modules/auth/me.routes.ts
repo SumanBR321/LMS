@@ -1,8 +1,10 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../../db/prisma.js';
+import { verifyPassword } from '../../lib/crypto.js';
 import { requireAuth, requireCsrf } from '../../middleware/auth.js';
 import { AppError } from '../../middleware/error.js';
+import { authLimiter } from '../../middleware/rateLimit.js';
 
 /** The signed-in user's own profile and sessions. Every query is scoped to `req.auth.sub`. */
 export const meRouter = Router();
@@ -23,6 +25,57 @@ meRouter.put('/profile', requireAuth, requireCsrf, async (req, res, next) => {
       select: { fullName: true, phone: true },
     });
     res.status(200).json({ user });
+  } catch (err) {
+    next(err);
+  }
+});
+
+meRouter.put('/preferences', requireAuth, requireCsrf, async (req, res, next) => {
+  try {
+    const { announcementEmails } = z
+      .object({ announcementEmails: z.boolean() })
+      .strict()
+      .parse(req.body);
+    const user = await prisma.user.update({
+      where: { id: req.auth!.sub },
+      data: { announcementEmails },
+      select: { announcementEmails: true },
+    });
+    res.status(200).json({ user });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * Asks for the account to be deleted. An administrator handles it, because payment records may have
+ * to be kept by law. Needs the password, so a borrowed device is not enough.
+ */
+meRouter.post('/deletion-request', authLimiter, requireAuth, requireCsrf, async (req, res, next) => {
+  try {
+    const { password } = z.object({ password: z.string().min(1).max(128) }).strict().parse(req.body);
+    const user = await prisma.user.findUniqueOrThrow({ where: { id: req.auth!.sub } });
+    if (user.role !== 'learner') {
+      throw new AppError(403, 'FORBIDDEN', 'Only student accounts can be deleted this way');
+    }
+    if (!(await verifyPassword(user.passwordHash, password))) {
+      throw new AppError(400, 'INVALID_CREDENTIALS', 'The password is incorrect');
+    }
+    const deletionRequestedAt = user.deletionRequestedAt ?? new Date();
+    await prisma.user.update({ where: { id: user.id }, data: { deletionRequestedAt } });
+    res.status(200).json({ user: { deletionRequestedAt } });
+  } catch (err) {
+    next(err);
+  }
+});
+
+meRouter.delete('/deletion-request', requireAuth, requireCsrf, async (req, res, next) => {
+  try {
+    await prisma.user.update({
+      where: { id: req.auth!.sub },
+      data: { deletionRequestedAt: null },
+    });
+    res.status(204).send();
   } catch (err) {
     next(err);
   }

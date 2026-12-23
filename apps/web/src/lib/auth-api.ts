@@ -27,6 +27,8 @@ export interface SessionUser {
   status: 'pending' | 'active' | 'suspended';
   emailVerifiedAt: string | null;
   mustChangePassword: boolean;
+  announcementEmails: boolean;
+  deletionRequestedAt: string | null;
 }
 
 export interface DeviceSession {
@@ -62,6 +64,19 @@ export const updateProfile = (input: { fullName: string; phone: string }) =>
     method: 'PUT',
     body: JSON.stringify(input),
   }).then((res) => res.user);
+
+export const saveAnnouncementEmails = (announcementEmails: boolean) =>
+  apiClient<{ user: Pick<SessionUser, 'announcementEmails'> }>('/me/preferences', {
+    method: 'PUT',
+    body: JSON.stringify({ announcementEmails }),
+  }).then((res) => res.user);
+
+export const requestDeletion = (password: string) =>
+  apiClient<{ user: Pick<SessionUser, 'deletionRequestedAt'> }>('/me/deletion-request', {
+    method: 'POST',
+    body: JSON.stringify({ password }),
+  }).then((res) => res.user);
+export const cancelDeletion = () => apiClient<void>('/me/deletion-request', { method: 'DELETE' });
 
 export const fetchSessions = () =>
   apiClient<{ sessions: DeviceSession[] }>('/me/sessions').then((res) => res.sessions);

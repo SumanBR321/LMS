@@ -5,6 +5,7 @@ import request from 'supertest';
 
 /** Minimal SMTP server, so tests cover the real SMTP connection rather than a mock. */
 const inbox: { to: string; body: string }[] = [];
+let refuseMail = false;
 const smtp = net.createServer((socket) => {
   let buffer = '';
   let to = '';
@@ -28,7 +29,7 @@ const smtp = net.createServer((socket) => {
         socket.write('250 ok\r\n');
       } else if (text.startsWith('RCPT TO:')) {
         to = text.slice(9, text.indexOf('>'));
-        socket.write('250 ok\r\n');
+        socket.write(refuseMail ? '451 try later\r\n' : '250 ok\r\n');
       } else if (text === 'DATA') {
         inData = true;
         socket.write('354 go\r\n');
@@ -45,6 +46,9 @@ process.env.SMTP_URL = `smtp://127.0.0.1:${(smtp.address() as AddressInfo).port}
 const { createApp } = await import('../app.js');
 const { prisma } = await import('../db/prisma.js');
 const { verifyPassword } = await import('../lib/crypto.js');
+const { publish, sendDueEmails } = await import(
+  '../modules/notifications/announcement.service.js'
+);
 
 const EMAIL = 'learner@example.test';
 const details = { fullName: 'Test Learner', email: EMAIL, phone: '9876543210' };
@@ -63,7 +67,7 @@ const post = (path: string, body: object) =>
 beforeEach(async () => {
   testNumber += 1;
   inbox.length = 0;
-  await prisma.$executeRaw`TRUNCATE "User" CASCADE`;
+  await prisma.$executeRaw`TRUNCATE "User", "Announcement" CASCADE`;
 });
 afterAll(async () => {
   await prisma.$disconnect();
@@ -178,5 +182,67 @@ describe('Account emails', () => {
     await post('/register', { ...details, password: PASSWORD });
     const token = await nextToken('/verify-email');
     expect((await prisma.emailToken.findFirstOrThrow()).tokenHash).not.toBe(token);
+  });
+});
+
+describe('Announcement emails', () => {
+  const person = (email: string, over = {}) =>
+    prisma.user.create({
+      data: {
+        email,
+        fullName: 'Test Learner',
+        passwordHash: 'unused',
+        status: 'active',
+        emailVerifiedAt: new Date(),
+        ...over,
+      },
+    });
+  const announce = () =>
+    prisma.$transaction(async (tx) =>
+      publish(
+        tx,
+        await tx.announcement.create({
+          data: { title: 'New <b>course</b>', body: 'Line one\n\nLine two', sendEmail: true },
+        }),
+      ),
+    );
+
+  it('go once to verified learners who want them', async () => {
+    await person(EMAIL);
+    await person('no-thanks@example.test', { announcementEmails: false });
+    await person('unverified@example.test', { status: 'pending', emailVerifiedAt: null });
+    const leaving = await person('changed-mind@example.test');
+    await announce();
+    expect(await prisma.notification.count()).toBe(4);
+    await prisma.user.update({ where: { id: leaving.id }, data: { announcementEmails: false } });
+
+    await Promise.all([sendDueEmails(), sendDueEmails()]);
+    await sendDueEmails();
+    expect(inbox.map((mail) => mail.to)).toEqual([EMAIL]);
+    expect(inbox[0]!.body).toContain('http://localhost:3000/notifications');
+    expect(inbox[0]!.body).toContain('New &lt;b&gt;course&lt;/b&gt;');
+    expect(await prisma.notification.count({ where: { emailedAt: { not: null } } })).toBe(1);
+    expect(await prisma.notification.count({ where: { emailDueAt: { not: null } } })).toBe(0);
+  });
+
+  it('are tried again after a failure, but not for ever', async () => {
+    await person(EMAIL);
+    await announce();
+    refuseMail = true;
+    try {
+      for (let attempt = 1; attempt <= 5; attempt++) {
+        await sendDueEmails();
+        const row = await prisma.notification.findFirstOrThrow();
+        expect([row.emailAttempts, row.emailedAt]).toEqual([attempt, null]);
+        expect(row.emailDueAt === null).toBe(attempt === 5);
+        if (row.emailDueAt) {
+          expect(row.emailDueAt.getTime()).toBeGreaterThan(Date.now());
+          await prisma.notification.updateMany({ data: { emailDueAt: new Date(0) } });
+        }
+      }
+    } finally {
+      refuseMail = false;
+    }
+    expect(inbox).toHaveLength(0);
   });
 });

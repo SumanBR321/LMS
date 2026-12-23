@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { ArrowRight, Bell, BookOpen, CheckCircle2, ClipboardList, Play, TrendingUp } from 'lucide-react';
+import { ArrowRight, BookOpen, CheckCircle2, ClipboardList, Play, TrendingUp } from 'lucide-react';
 import { DashboardShell } from '@/components/layout/DashboardShell';
 import { JoinSessionLink, LiveSessionDetails } from '@/components/learner/LiveSessionDetails';
 import { LoadState } from '@/components/learner/LoadState';
@@ -143,9 +143,14 @@ function DashboardContent({ data }: { data: Dashboard }) {
           </Card>
 
           <Card>
-            <div className="flex items-center gap-2">
-              <Bell className="h-4 w-4 text-[var(--text-secondary)]" aria-hidden="true" />
+            <div className="flex items-center justify-between gap-2">
               <h3 className="text-base font-semibold text-[var(--text-heading)]">Announcements</h3>
+              <Link
+                href="/notifications"
+                className="text-sm font-semibold text-[var(--text-link)] hover:underline"
+              >
+                All
+              </Link>
             </div>
             {notifications.length === 0 ? (
               <p className="mt-3 text-sm text-[var(--text-secondary)]">No announcements yet.</p>
@@ -155,7 +160,9 @@ function DashboardContent({ data }: { data: Dashboard }) {
                   <li key={n.id} className="py-2.5">
                     <p className="font-medium text-[var(--text-heading)]">{n.title}</p>
                     {n.body && (
-                      <p className="mt-0.5 text-xs text-[var(--text-secondary)]">{n.body}</p>
+                      <p className="mt-0.5 line-clamp-2 text-xs break-words text-[var(--text-secondary)]">
+                        {n.body}
+                      </p>
                     )}
                     <p className="mt-0.5 text-xs text-[var(--text-muted)]">
                       {formatDate(n.createdAt)}

@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { prisma } from '../../db/prisma.js';
 import { AppError } from '../../middleware/error.js';
 import { catalogLimiter } from '../../middleware/rateLimit.js';
+import { getContact } from '../settings/settings.service.js';
 
 /** Public catalog. Selects fields explicitly so internal columns and drafts never leak. */
 export const catalogRouter = Router();
@@ -96,6 +97,15 @@ const courseOrder: Record<
   'price-asc': { pricePaise: 'asc' },
   'price-desc': { pricePaise: 'desc' },
 };
+
+/** For the public contact page. */
+catalogRouter.get('/contact-details', catalogLimiter, async (_req, res, next) => {
+  try {
+    res.status(200).json({ contact: await getContact() });
+  } catch (err) {
+    next(err);
+  }
+});
 
 catalogRouter.get('/categories', catalogLimiter, async (_req, res, next) => {
   try {

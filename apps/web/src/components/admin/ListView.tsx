@@ -66,6 +66,29 @@ interface Filter {
   options: [value: string, text: string][];
 }
 
+/** Previous and next, when a list has more than one page. */
+export function Pages<T>({ list: { rows, page, setPage, pageCount } }: { list: List<T> }) {
+  if (!rows || (pageCount <= 1 && page <= 1)) return null;
+  return (
+    <nav aria-label="Pages" className="flex items-center justify-between gap-4 text-sm">
+      <Button variant="secondary" size="sm" disabled={page <= 1} onClick={() => setPage(page - 1)}>
+        Previous
+      </Button>
+      <span className="tabular-nums text-[var(--text-secondary)]">
+        Page {page} of {Math.max(page, pageCount)}
+      </span>
+      <Button
+        variant="secondary"
+        size="sm"
+        disabled={page >= pageCount}
+        onClick={() => setPage(page + 1)}
+      >
+        Next
+      </Button>
+    </nav>
+  );
+}
+
 /** Search, filters, table and pages for one admin list. */
 export function ListView<T extends { id: string }>({
   list,
@@ -80,7 +103,7 @@ export function ListView<T extends { id: string }>({
   filters?: Filter[];
   empty: { icon: React.ReactNode; title: string; description: string };
 }) {
-  const { rows, page, setPage, pageCount } = list;
+  const { rows } = list;
   return (
     <>
       {(search || filters.length > 0) && (
@@ -134,24 +157,7 @@ export function ListView<T extends { id: string }>({
         </Card>
       )}
 
-      {rows && (pageCount > 1 || page > 1) && (
-        <nav aria-label="Pages" className="flex items-center justify-between gap-4 text-sm">
-          <Button variant="secondary" size="sm" disabled={page <= 1} onClick={() => setPage(page - 1)}>
-            Previous
-          </Button>
-          <span className="tabular-nums text-[var(--text-secondary)]">
-            Page {page} of {Math.max(page, pageCount)}
-          </span>
-          <Button
-            variant="secondary"
-            size="sm"
-            disabled={page >= pageCount}
-            onClick={() => setPage(page + 1)}
-          >
-            Next
-          </Button>
-        </nav>
-      )}
+      <Pages list={list} />
     </>
   );
 }

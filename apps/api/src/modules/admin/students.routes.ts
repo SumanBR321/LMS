@@ -15,7 +15,7 @@ export const adminStudentsRouter = Router();
 adminStudentsRouter.use(requireCsrf);
 
 const listSchema = searchSchema.extend({
-  status: z.enum(['pending', 'active', 'suspended']).optional(),
+  status: z.enum(['pending', 'active', 'suspended', 'leaving']).optional(),
 });
 
 /** Only learners: administrators cannot suspend each other, or themselves, from here. */
@@ -31,6 +31,7 @@ async function findStudent(tx: Prisma.TransactionClient, rawId: unknown) {
       emailVerifiedAt: true,
       lastLoginAt: true,
       createdAt: true,
+      deletionRequestedAt: true,
     },
   });
   if (!student) throw new AppError(404, 'STUDENT_NOT_FOUND', 'Student not found');
@@ -42,7 +43,8 @@ adminStudentsRouter.get('/students', async (req, res, next) => {
     const { q, status, ...paging } = listSchema.parse(req.query);
     const where: Prisma.UserWhereInput = {
       role: 'learner',
-      ...(status && { status }),
+      // Learners who asked for their account to be deleted.
+      ...(status === 'leaving' ? { deletionRequestedAt: { not: null } } : status && { status }),
       ...(q && learnerMatches(q)),
     };
     const [total, students] = await Promise.all([
@@ -58,6 +60,7 @@ adminStudentsRouter.get('/students', async (req, res, next) => {
           status: true,
           createdAt: true,
           lastLoginAt: true,
+          deletionRequestedAt: true,
           _count: { select: { enrollments: { where: joined } } },
         },
       }),
@@ -113,7 +116,7 @@ adminStudentsRouter.get('/students/:id', async (req, res, next) => {
     res.status(200).json({
       student,
       enrollments: await toEnrollmentRows(enrollments),
-      orders: await toOrderRows(orders),
+      orders: toOrderRows(orders),
       history: history.map(({ actor, ...entry }) => ({
         ...entry,
         actorName: actor?.fullName ?? null,

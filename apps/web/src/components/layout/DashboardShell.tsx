@@ -6,6 +6,8 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Bell, LogOut, Menu, X } from 'lucide-react';
 import { useSession } from '@/components/auth/SessionProvider';
+import { plural } from '@/lib/catalog-format';
+import { useApi } from '@/lib/use-api';
 
 export interface NavItem {
   href: string;
@@ -17,6 +19,8 @@ export interface NavItem {
 export interface DashboardShellProps {
   title: string;
   navItems: NavItem[];
+  /** Unread notifications, when the page itself knows. Otherwise the bell asks the API. */
+  unread?: number;
   children: React.ReactNode;
 }
 
@@ -67,9 +71,33 @@ function SidebarNav({
   );
 }
 
+/** Links to the learner's notifications, with the number of unread ones. */
+function NotificationBell({ unread }: { unread?: number }) {
+  const { data } = useApi<{ unread: number }>('/me/notifications/unread');
+  const count = unread ?? data?.unread ?? 0;
+  return (
+    <Link
+      href="/notifications"
+      aria-label={count > 0 ? `Notifications, ${plural(count, 'unread message')}` : 'Notifications'}
+      className="relative inline-flex h-10 w-10 items-center justify-center rounded-[var(--radius-md)] text-[var(--text-secondary)] hover:bg-[var(--slate-100)]"
+    >
+      <Bell className="h-5 w-5" aria-hidden="true" />
+      {count > 0 && (
+        <span
+          aria-hidden="true"
+          className="absolute top-0.5 right-0 inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[var(--orange-700)] px-1 text-[11px] font-semibold tabular-nums text-[var(--white)]"
+        >
+          {count > 99 ? '99+' : count}
+        </span>
+      )}
+    </Link>
+  );
+}
+
 export function DashboardShell({
   title,
   navItems,
+  unread,
   children,
 }: DashboardShellProps) {
   const { user, signOut } = useSession();
@@ -135,7 +163,7 @@ export function DashboardShell({
 
   return (
     <div className="flex min-h-screen bg-[var(--bg-canvas)] text-[var(--text-body)]">
-      <aside className="sticky top-0 hidden h-screen w-64 shrink-0 lg:block">{sidebarContent}</aside>
+      <aside className="sticky top-0 hidden h-screen w-64 shrink-0 lg:block print:hidden">{sidebarContent}</aside>
 
       {drawerOpen && (
         <div className="fixed inset-0 z-40 flex lg:hidden">
@@ -145,7 +173,7 @@ export function DashboardShell({
       )}
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-10 flex h-16 items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 md:px-6">
+        <header className="sticky top-0 z-10 flex print:hidden h-16 items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 md:px-6">
           <div className="flex items-center gap-3">
             <button
               type="button"
@@ -159,13 +187,7 @@ export function DashboardShell({
           </div>
 
           <div className="flex items-center gap-3">
-            <button
-              type="button"
-              aria-label="Notifications"
-              className="inline-flex h-9 w-9 items-center justify-center rounded-[var(--radius-md)] text-[var(--text-secondary)] hover:bg-[var(--slate-100)]"
-            >
-              <Bell className="h-5 w-5" />
-            </button>
+            {user?.role === 'learner' && <NotificationBell unread={unread} />}
           </div>
         </header>
 

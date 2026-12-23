@@ -33,6 +33,10 @@ const styles = {
     ended: ['neutral', 'Ended'],
     off: ['neutral', 'Off'],
   },
+  announcement: {
+    scheduled: ['info', 'Scheduled'],
+    sent: ['success', 'Sent'],
+  },
   event: {
     received: ['warning', 'Waiting'],
     processed: ['success', 'Applied'],
@@ -43,7 +47,7 @@ const styles = {
 
 type Kinds = typeof styles;
 
-/** Every status an administrator sees, in one set of words and colours. */
+/** Statuses in one set of words and colours. Learners see the order ones too. */
 export function StatusBadge<K extends keyof Kinds>({
   kind,
   status,

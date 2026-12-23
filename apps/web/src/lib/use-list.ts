@@ -33,6 +33,8 @@ export function useList<T>(path: string, key: string, initialFilters: Record<str
 
   const { data, error, reload } = useApi<ListResponse>(`${path}?${params}`);
   return {
+    /** The whole answer, for lists that come with more than rows. */
+    data,
     rows: data ? (data[key] as T[]) : undefined,
     pageCount: data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1,
     error,

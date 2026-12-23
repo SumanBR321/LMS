@@ -68,6 +68,14 @@ export interface CoursePage {
   pageSize: number;
 }
 
+/** Shown on the contact page. Administrators fill these in under Settings. */
+export interface ContactDetails {
+  supportEmail: string | null;
+  supportPhone: string | null;
+  supportHours: string | null;
+  address: string | null;
+}
+
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api/v1';
 
 /** Returns null for a 404. Catalog changes show on the website within five minutes. */
@@ -107,6 +115,10 @@ export async function getCourse(slug: string): Promise<CourseDetail | null> {
 
 export async function getCategories(): Promise<CategoryData[]> {
   return (await fetchCatalog<{ categories: CategoryData[] }>('/categories'))?.categories ?? [];
+}
+
+export async function getContactDetails(): Promise<ContactDetails | null> {
+  return (await fetchCatalog<{ contact: ContactDetails }>('/contact-details'))?.contact ?? null;
 }
 
 export async function getBundles(): Promise<BundleData[]> {

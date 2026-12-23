@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { AlertCircle, BookOpen, IndianRupee, Layers, Users } from 'lucide-react';
+import { AlertCircle, BookOpen, IndianRupee, Layers, Users, UserX } from 'lucide-react';
 import { formatInrFromPaise } from '@jaskron/shared';
 import { DataTable } from '@/components/admin/ListView';
 import { orderColumns } from '@/components/admin/OrderTable';
@@ -34,6 +34,21 @@ function Overview({ data }: { data: AdminDashboard }) {
             {data.paymentsToReview === 1 ? ' needs' : ' need'} a look.
           </span>
           <Link href="/admin/payments/events" className="font-semibold underline">
+            Review
+          </Link>
+        </div>
+      )}
+
+      {data.deletionRequests > 0 && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center gap-2.5 rounded-[var(--radius-md)] border border-[#FDE68A] bg-[#FEF9C3] px-4 py-3 text-sm text-[#854D0E]"
+        >
+          <UserX className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>
+            {plural(data.deletionRequests, 'student')} asked for their account to be deleted.
+          </span>
+          <Link href="/admin/students?status=leaving" className="font-semibold underline">
             Review
           </Link>
         </div>

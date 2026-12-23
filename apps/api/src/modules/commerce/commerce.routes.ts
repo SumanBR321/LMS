@@ -4,11 +4,13 @@ import type { Order, Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../../db/prisma.js';
 import { env } from '../../config/env.js';
+import { pageOf, pageSchema } from '../../lib/paging.js';
 import { requireAuth, requireCsrf } from '../../middleware/auth.js';
 import { AppError } from '../../middleware/error.js';
 import { checkoutLimiter } from '../../middleware/rateLimit.js';
 import { availableBundle } from '../catalog/catalog.routes.js';
 import { hasAccess } from '../learning/enrollment.service.js';
+import { getContact } from '../settings/settings.service.js';
 import { applyCoupon } from './coupon.service.js';
 
 export const commerceRouter = Router();
@@ -23,24 +25,24 @@ const createOrderSchema = z
 
 const itemSchema = createOrderSchema.pick({ itemType: true, itemId: true });
 
-/** The current price, from the database only (SECURITY-RULES.md Part C-1). */
-async function getPrice(
+/** The current name and price, from the database only (SECURITY-RULES.md Part C-1). */
+async function getItem(
   tx: Prisma.TransactionClient,
   itemType: 'course' | 'bundle',
   itemId: string,
-): Promise<bigint> {
-  const select = { pricePaise: true };
+): Promise<{ title: string; pricePaise: bigint }> {
+  const select = { title: true, pricePaise: true };
   if (itemType === 'course') {
     const course = await tx.course.findFirst({
       where: { id: itemId, status: 'published', deletedAt: null },
       select,
     });
     if (!course) throw new AppError(404, 'COURSE_NOT_FOUND', 'Course not found');
-    return course.pricePaise;
+    return course;
   }
   const bundle = await tx.bundle.findFirst({ where: { id: itemId, ...availableBundle }, select });
   if (!bundle) throw new AppError(404, 'BUNDLE_NOT_FOUND', 'Bundle not found');
-  return bundle.pricePaise;
+  return bundle;
 }
 
 /** What the browser needs to open Razorpay for an order. */
@@ -65,7 +67,7 @@ commerceRouter.post(
         .strict()
         .parse(req.body);
       const quote = await prisma.$transaction(async (tx) => {
-        const subtotalPaise = await getPrice(tx, itemType, itemId);
+        const { pricePaise: subtotalPaise } = await getItem(tx, itemType, itemId);
         const coupon = await applyCoupon(tx, {
           code,
           userId: req.auth!.sub,
@@ -123,7 +125,7 @@ commerceRouter.post('/orders', requireAuth, requireCsrf, checkoutLimiter, async 
 
     // One transaction, so the coupon stays locked until this order counts towards its limits.
     const order = await prisma.$transaction(async (tx) => {
-      const subtotalPaise = await getPrice(tx, itemType, itemId);
+      const { title, pricePaise: subtotalPaise } = await getItem(tx, itemType, itemId);
       const coupon = input.couponCode
         ? await applyCoupon(tx, { code: input.couponCode, userId, itemId, subtotalPaise })
         : null;
@@ -148,7 +150,7 @@ commerceRouter.post('/orders', requireAuth, requireCsrf, checkoutLimiter, async 
           couponId: coupon?.id ?? null,
           razorpayOrderId: `order_rzp_${crypto.randomBytes(8).toString('hex')}`,
           idempotencyKey,
-          items: { create: { itemType, itemId, pricePaise: subtotalPaise } },
+          items: { create: { itemType, itemId, title, pricePaise: subtotalPaise } },
         },
       });
     });
@@ -159,47 +161,69 @@ commerceRouter.post('/orders', requireAuth, requireCsrf, checkoutLimiter, async 
   }
 });
 
+/** What a learner sees of their own order. */
+const orderSelect = {
+  id: true,
+  number: true,
+  status: true,
+  subtotalPaise: true,
+  discountPaise: true,
+  taxPaise: true,
+  totalPaise: true,
+  createdAt: true,
+  items: { select: { itemType: true, title: true, pricePaise: true } },
+} satisfies Prisma.OrderSelect;
+
+const toOrder = <T extends Prisma.OrderGetPayload<{ select: typeof orderSelect }>>(order: T) => ({
+  ...order,
+  subtotalPaise: Number(order.subtotalPaise),
+  discountPaise: Number(order.discountPaise),
+  taxPaise: Number(order.taxPaise),
+  totalPaise: Number(order.totalPaise),
+  items: order.items.map((i) => ({ ...i, pricePaise: Number(i.pricePaise) })),
+});
+
 commerceRouter.get('/orders', requireAuth, async (req, res, next) => {
   try {
-    const orders = await prisma.order.findMany({
-      where: { userId: req.auth!.sub },
-      orderBy: { createdAt: 'desc' },
-      include: { items: true },
-    });
-
-    res.status(200).json({
-      orders: orders.map((o) => ({
-        ...o,
-        subtotalPaise: Number(o.subtotalPaise),
-        discountPaise: Number(o.discountPaise),
-        taxPaise: Number(o.taxPaise),
-        totalPaise: Number(o.totalPaise),
-        items: o.items.map((i) => ({ ...i, pricePaise: Number(i.pricePaise) })),
-      })),
-    });
+    const paging = pageSchema.parse(req.query);
+    const where = { userId: req.auth!.sub };
+    const [total, orders] = await Promise.all([
+      prisma.order.count({ where }),
+      prisma.order.findMany({
+        where,
+        orderBy: { number: 'desc' },
+        ...pageOf(paging),
+        select: orderSelect,
+      }),
+    ]);
+    res.status(200).json({ orders: orders.map(toOrder), total, ...paging });
   } catch (err) {
     next(err);
   }
 });
 
+/** One order with everything its receipt shows. */
 commerceRouter.get('/orders/:id', requireAuth, async (req, res, next) => {
   try {
-    const order = await prisma.order.findFirst({
-      where: { id: String(req.params.id), userId: req.auth!.sub },
-      include: { items: true },
-    });
+    const [order, seller] = await Promise.all([
+      prisma.order.findFirst({
+        where: { id: z.string().uuid().parse(req.params.id), userId: req.auth!.sub },
+        select: {
+          ...orderSelect,
+          user: { select: { fullName: true, email: true } },
+          payments: {
+            orderBy: { createdAt: 'asc' },
+            take: 1,
+            select: { razorpayPaymentId: true, method: true, capturedAt: true },
+          },
+        },
+      }),
+      getContact(),
+    ]);
     if (!order) throw new AppError(404, 'ORDER_NOT_FOUND', 'Order not found');
 
-    res.status(200).json({
-      order: {
-        ...order,
-        subtotalPaise: Number(order.subtotalPaise),
-        discountPaise: Number(order.discountPaise),
-        taxPaise: Number(order.taxPaise),
-        totalPaise: Number(order.totalPaise),
-        items: order.items.map((i) => ({ ...i, pricePaise: Number(i.pricePaise) })),
-      },
-    });
+    const { user: buyer, payments, ...fields } = order;
+    res.status(200).json({ order: { ...toOrder(fields), buyer, payment: payments[0] ?? null }, seller });
   } catch (err) {
     next(err);
   }
@@ -217,7 +241,7 @@ commerceRouter.post('/orders/:id/verify', requireAuth, requireCsrf, async (req, 
       .parse(req.body);
 
     const order = await prisma.order.findFirst({
-      where: { id: String(req.params.id), userId: req.auth!.sub },
+      where: { id: z.string().uuid().parse(req.params.id), userId: req.auth!.sub },
     });
     if (!order || !order.razorpayOrderId) {
       throw new AppError(404, 'ORDER_NOT_FOUND', 'Order not found');

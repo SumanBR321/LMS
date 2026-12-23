@@ -5,7 +5,7 @@ A learning platform for JASKRON Technologies. Learners browse courses and bundle
 - [Current status](#current-status)
 - [Run it on your computer](#run-it-on-your-computer)
 - [Add a course](#add-a-course)
-- [Manage bundles, students and payments](#manage-bundles-students-and-payments)
+- [Manage the platform](#manage-the-platform)
 - [Everyday commands](#everyday-commands)
 - [Settings](#settings)
 - [How it works](#how-it-works)
@@ -22,13 +22,17 @@ The platform is still being built and is **not ready for real customers**.
 | Registration, login, logout, email verification, passwords, profile, signed-in devices | Working from website to database |
 | Home, course and bundle pages, course search | Show the published courses in the database |
 | Free courses, learner dashboard, My Courses, progress, live sessions, certificates list | Working from website to database |
+| A learner's orders and receipts, notifications, settings | Working from website to database. Receipts are not tax invoices |
 | Course player | Lessons, progress and completion work. Text lessons show their text; videos, documents, quizzes and assignments show "not available yet" |
 | Admin: courses, categories, modules and lessons | Working from website to database. Text lessons only: videos and files cannot be uploaded yet |
-| Admin: dashboard, bundles, coupons, students, enrollments, payments, reports, audit log | Working from website to database. Refunds are made in Razorpay, not here |
-| Assignments, assessments, resources, a learner's own orders, and the admin pages for content library, certificates, announcements and settings | Only open to the right signed-in user, but their content is still sample data |
+| Admin: dashboard, bundles, coupons, students, enrollments, payments, reports, announcements, settings, audit log | Working from website to database. Refunds are made in Razorpay, not here |
+| Assignments, assessments, resources, and the admin pages for content library and certificates | Only open to the right signed-in user, but their content is still sample data |
+| Contact page | Shows the details entered under **Settings**. The message form is a demo: messages are **not sent or stored** |
+| Deleting a learner's account | Learners can ask, and administrators see the request. Erasing the personal details is not built |
 | Checkout page | Shows the real item and price and checks coupons, but the payment itself is a demo |
 | Payment confirmation from Razorpay (webhook) | Built and tested |
 | Creating the order with Razorpay | Not built: order IDs are placeholders, so no payment can be taken |
+| Emails about payments, enrollments and live sessions | Not built |
 | Video playback, file uploads, certificate PDFs | Not built: video access tokens are placeholders |
 
 ## Run it on your computer
@@ -106,13 +110,17 @@ npm run db:seed:sample
 
 Unpublishing or archiving a course also closes it for learners who have already joined. Courses that learners have joined cannot be deleted.
 
-## Manage bundles, students and payments
+## Manage the platform
 
 - **Bundles:** create one under **Bundles**, add at least two published courses, set a price above zero, then **Publish**. Bundles that have been ordered can be archived but not deleted.
 - **Coupons:** create one under **Coupons**, as a percentage or an amount off. You can limit the dates, the number of uses, and which courses or bundles it works for. A code cannot be renamed, and once it is part of an order it can only be turned off. An unpaid order holds its use of the coupon for 30 minutes.
 - **Reports:** choose a period under **Reports** to see revenue over time, sales per course and bundle, and how many students finished. **Export CSV** saves the table for Excel or Google Sheets. Days follow Indian time.
+- **Announcements:** write one under **Announcements** for all students, the students of one course, or the buyers of one bundle. Send it now or choose a time. Students see it under **Notifications**, and by email if you tick that box and they have not turned these emails off. Deleting one removes it for everyone, but emails cannot be called back.
+- **Contact details:** fill in **Settings** before launch. The contact page and receipts use them, and empty ones are hidden. The same page shows whether Razorpay and email are set up, and lets you change your own password.
+- **Order numbers:** students see numbers such as `JL-000123`. Search for one under **Payments**.
 - **Give or remove access:** use **Enrollments**, or open the student. A last day of access is optional. Every change asks for a reason, which only administrators see.
 - **Suspend a student:** open them under **Students**. They are logged out everywhere at once and cannot log in until you activate the account again.
+- **A student asks for their account to be deleted:** the dashboard shows it. Suspend the account to close it. Erasing the details is not built yet, because the company must first decide which payment records the law requires it to keep.
 - **Refund a payment:** refund it in the Razorpay dashboard, then remove the student's access under **Enrollments**. The order keeps showing as paid here.
 - **Payments that need review:** the dashboard shows a warning. Open **Payments**, then **Messages from Razorpay**, and look the payment up in the Razorpay dashboard. If it is genuine, give the student access under **Enrollments**.
 - **Who changed what:** see **Audit Log**.
@@ -201,6 +209,7 @@ Finish the items under [Current status](#current-status) first.
 ## Keep it running
 
 - **Course and price changes** appear on the public pages within about a minute, five at most. The price charged always comes from the database.
+- **Scheduled announcements and announcement emails** are sent by the API itself, so it must run all the time. On a host that puts idle services to sleep, they wait until it wakes up. A failed email is tried five times within two hours.
 - **Backups:** practise restoring one before launch and a few times a year.
 - **Payments needing attention:** a payment that does not match its order is not applied automatically. The admin dashboard shows a warning, and **Payments**, **Messages from Razorpay** says why. The API log also has `Razorpay webhook needs manual review`.
 - **Updates:** run `npm audit` monthly, update, then run the tests.

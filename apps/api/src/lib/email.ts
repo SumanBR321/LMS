@@ -21,14 +21,17 @@ export interface EmailContent {
   footer: string;
 }
 
+/** Whether a mail server is set up. */
+export const emailReady = transport !== null;
+
 /**
- * Sends one email and never throws: callers run it after responding, so response time does not
- * reveal whether an account exists. Users can request another link if a send fails.
+ * Sends one email and says whether it worked. Never throws: account emails are sent after
+ * responding, so response time does not reveal whether an account exists.
  */
-export async function sendEmail(to: string, content: EmailContent): Promise<void> {
+export async function sendEmail(to: string, content: EmailContent): Promise<boolean> {
   if (!transport) {
     logger.warn({ subject: content.subject }, 'Email not sent: SMTP_URL is not set');
-    return;
+    return false;
   }
   try {
     await transport.sendMail({
@@ -38,10 +41,12 @@ export async function sendEmail(to: string, content: EmailContent): Promise<void
       text: renderText(content),
       html: renderHtml(content),
     });
+    return true;
   } catch (err) {
     // Log the code only; SMTP error messages can contain the recipient's address.
     const { code, responseCode } = err as { code?: string; responseCode?: number };
     logger.error({ subject: content.subject, code, responseCode }, 'Email could not be sent');
+    return false;
   }
 }
 

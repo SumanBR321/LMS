@@ -6,6 +6,7 @@ import { toCsv } from '@jaskron/shared';
 import { createApp } from '../app.js';
 import { prisma } from '../db/prisma.js';
 import { defaultApiLimiter } from '../middleware/rateLimit.js';
+import { publishDue } from '../modules/notifications/announcement.service.js';
 import { generateOpaqueToken, hashPassword, hashToken, signAccessToken } from '../lib/crypto.js';
 
 const app = createApp();
@@ -15,7 +16,7 @@ const PRICE = 49900n;
 beforeEach(async () => {
   // Tests share one address, so without this they would use up each other's request limit.
   for (const ip of ['127.0.0.1', '::1', '::ffff:127.0.0.1']) defaultApiLimiter.resetKey(ip);
-  await prisma.$executeRaw`TRUNCATE "User", "Course", "Bundle", "Coupon", "WebhookEvent", "AuditLog" CASCADE`;
+  await prisma.$executeRaw`TRUNCATE "User", "Course", "Bundle", "Coupon", "WebhookEvent", "AuditLog", "Announcement", "SiteSetting" CASCADE`;
 });
 afterAll(() => prisma.$disconnect());
 
@@ -71,7 +72,7 @@ async function createOrder(userId: string, itemId: string, itemType = 'course') 
       totalPaise: PRICE,
       razorpayOrderId: `order_${crypto.randomUUID()}`,
       idempotencyKey: crypto.randomUUID(),
-      items: { create: { itemType, itemId, pricePaise: PRICE } },
+      items: { create: { itemType, itemId, title: 'Course', pricePaise: PRICE } },
     },
   });
 }
@@ -275,6 +276,53 @@ describe('Orders', () => {
       .get(`/api/v1/orders/${order.id}`)
       .set('Cookie', cookiesFor(await createUser()));
     expect(res.status).toBe(404);
+  });
+
+  it('lists only their own orders, without internal fields', async () => {
+    const { user, course, order } = await orderFixture();
+    await orderFixture();
+    const list = (query = '') =>
+      request(app).get(`/api/v1/orders${query}`).set('Cookie', cookiesFor(user));
+    expect((await request(app).get('/api/v1/orders')).status).toBe(401);
+
+    const res = await list();
+    expect(res.body).toMatchObject({ total: 1, orders: [{ id: order.id, number: order.number }] });
+    expect(Object.keys(res.body.orders[0]).sort()).toEqual(
+      [
+        'id', 'number', 'status', 'createdAt', 'items',
+        'subtotalPaise', 'discountPaise', 'taxPaise', 'totalPaise',
+      ].sort(),
+    );
+    await createOrder(user.id, course.id);
+    const second = (await list('?page=2&pageSize=1')).body;
+    expect([second.total, second.orders[0].id]).toEqual([2, order.id]);
+    expect((await list('?pageSize=1000')).status).toBe(400);
+  });
+
+  it('keeps the name and price on a receipt when the course changes later', async () => {
+    const user = await createUser();
+    const course = await createCourse();
+    const bought = await post(cookiesFor(user), '/orders', { itemType: 'course', itemId: course.id });
+    const { id } = bought.body.order;
+    await sendWebhook(bought.body.order.razorpayOrderId, { paymentId: 'pay_receipt' });
+    await prisma.course.update({
+      where: { id: course.id },
+      data: { title: 'Renamed', pricePaise: 1n },
+    });
+
+    const receipt = (path: string) =>
+      request(app).get(`/api/v1/orders/${path}`).set('Cookie', cookiesFor(user));
+    expect((await receipt(id)).body).toMatchObject({
+      order: {
+        status: 'paid',
+        totalPaise: Number(PRICE),
+        items: [{ title: 'Course', pricePaise: Number(PRICE) }],
+        buyer: { fullName: user.fullName, email: user.email },
+        payment: { razorpayPaymentId: 'pay_receipt', method: 'upi' },
+      },
+      seller: { supportEmail: null, address: null },
+    });
+    expect((await receipt('not-an-id')).status).toBe(400);
   });
 
   it('refuses checkout until the email is verified', async () => {
@@ -565,6 +613,29 @@ describe('Own profile and sessions', () => {
     expect((await other('delete', '/me/sessions/not-an-id')).status).toBe(400);
     expect((await owner('delete', `/me/sessions/${target.id}`)).status).toBe(204);
     expect((await owner('post', '/auth/refresh')).status).toBe(401);
+  });
+
+  it('records a deletion request only with the password, and lets the learner take it back', async () => {
+    const user = await createLoginUser();
+    const as = await signIn(user, 'laptop');
+    const ask = (password: string) => as('post', '/me/deletion-request').send({ password });
+    const requestedAt = async () => (await as('get', '/auth/me')).body.user.deletionRequestedAt;
+
+    expect((await request(app).post('/api/v1/me/deletion-request').send({})).status).toBe(401);
+    expect((await ask('wrong-password')).status).toBe(400);
+    expect(await requestedAt()).toBeNull();
+
+    expect((await ask('a-good-password')).status).toBe(200);
+    expect(await requestedAt()).not.toBeNull();
+    const admin = await signInAdmin();
+    expect((await admin.get('/dashboard')).body.deletionRequests).toBe(1);
+    expect((await admin.get('/students?status=leaving')).body.students).toMatchObject([
+      { id: user.id },
+    ]);
+
+    expect((await as('delete', '/me/deletion-request')).status).toBe(204);
+    expect(await requestedAt()).toBeNull();
+    expect((await admin.get('/students?status=leaving')).body.total).toBe(0);
   });
 
   it('updates only the name and phone', async () => {
@@ -1050,6 +1121,13 @@ describe('Admin students and enrollments', () => {
       ['get', '/reports/timeline'],
       ['get', '/reports/sales'],
       ['get', '/reports/courses'],
+      ['get', '/announcements'],
+      ['get', '/announcements/audience?audience=all'],
+      ['post', '/announcements'],
+      ['put', `/announcements/${course.id}`],
+      ['delete', `/announcements/${course.id}`],
+      ['get', '/settings'],
+      ['put', '/settings'],
     ];
     for (const [method, path] of calls) {
       expect((await request(app)[method](`/api/v1/admin${path}`)).status, path).toBe(401);
@@ -1250,6 +1328,9 @@ describe('Admin dashboard, payments and audit log', () => {
     expect((await admin.get('/dashboard?days=5')).status).toBe(400);
 
     expect((await admin.get('/payments')).body.total).toBe(2);
+    const { number } = await prisma.order.findUniqueOrThrow({ where: { razorpayOrderId: rzp } });
+    const byNumber = await admin.get(`/payments?q=jl-${String(number).padStart(6, '0')}`);
+    expect(byNumber.body.orders).toMatchObject([{ number }]);
     const [paid] = (await admin.get('/payments?q=pay_ok')).body.orders;
     expect(paid).toMatchObject({
       status: 'paid',
@@ -1612,6 +1693,195 @@ describe('Admin reports', () => {
     expect(csv).toBe(
       `\uFEFF"'=HYPERLINK(""x"")","' +1","'-2","'@a","Say ""hi"", ok",5,"हिन्दी"\r\n`,
     );
+  });
+});
+
+describe('Announcements', () => {
+  const input = (over: Body = {}): Body => ({
+    title: 'Live class on Saturday',
+    body: 'Join us at 6 PM.',
+    audience: 'all',
+    audienceId: null,
+    sendEmail: false,
+    publishAt: null,
+    ...over,
+  });
+  const inbox = (user: { id: string; role: UserRole }, method: 'get' | 'put', path = '') =>
+    request(app)
+      [method](`/api/v1/me/notifications${path}`)
+      .set('Cookie', cookiesFor(user))
+      .set('X-CSRF-Token', CSRF);
+  const titles = async (user: { id: string; role: UserRole }) =>
+    (await inbox(user, 'get')).body.notifications.map((n: { title: string }) => n.title);
+  const inOneHour = () => new Date(Date.now() + 3_600_000).toISOString();
+  const makeDue = () => prisma.announcement.updateMany({ data: { publishAt: new Date(0) } });
+
+  it('reaches every learner once, and nobody else', async () => {
+    const admin = await signInAdmin();
+    const [learner, suspended] = [await createUser(), await createUser()];
+    await prisma.user.update({ where: { id: suspended.id }, data: { status: 'suspended' } });
+
+    const res = await admin.post('/announcements', input());
+    expect(res.status).toBe(201);
+    expect(res.body.announcement).toMatchObject({ people: 1, read: 0, emailed: 0 });
+    expect(await prisma.notification.findMany({ select: { userId: true } })).toEqual([
+      { userId: learner.id },
+    ]);
+    await publishDue();
+    expect(await prisma.notification.count()).toBe(1);
+    expect((await admin.get('/audit-log?area=announcements')).body.logs).toMatchObject([
+      { action: 'announcement.sent', target: 'Live class on Saturday' },
+    ]);
+  });
+
+  it('reaches only learners with access to a course, or buyers of a bundle', async () => {
+    const admin = await signInAdmin();
+    const course = await createCourse();
+    const [current, ended, removed, buyer, unpaid] = await Promise.all(
+      Array.from({ length: 5 }, () => createUser()),
+    );
+    const enroll = (user: { id: string }, over = {}) =>
+      prisma.enrollment.create({ data: { userId: user.id, courseId: course.id, ...over } });
+    await enroll(current!);
+    await enroll(ended!, { expiresAt: new Date(0) });
+    await enroll(removed!, { status: 'revoked' });
+    const bundle = await prisma.bundle.create({
+      data: { slug: 'bundle', title: 'Bundle', pricePaise: PRICE },
+    });
+    const { id } = await createOrder(buyer!.id, bundle.id, 'bundle');
+    await prisma.order.update({ where: { id }, data: { status: 'paid' } });
+    await createOrder(unpaid!.id, bundle.id, 'bundle');
+
+    const count = async (audience: string, audienceId: string) =>
+      (await admin.get(`/announcements/audience?audience=${audience}&audienceId=${audienceId}`)).body;
+    expect(await count('course', course.id)).toMatchObject({ people: 1, emails: 1 });
+    expect(await count('bundle', bundle.id)).toMatchObject({ people: 1 });
+
+    const toCourse = input({ title: 'Course news', audience: 'course', audienceId: course.id });
+    const toBundle = input({ title: 'Bundle news', audience: 'bundle', audienceId: bundle.id });
+    expect((await admin.post('/announcements', toCourse)).body.announcement.audienceTitle).toBe('Course');
+    await admin.post('/announcements', toBundle);
+    expect(await titles(current!)).toEqual(['Course news']);
+    expect(await titles(buyer!)).toEqual(['Bundle news']);
+    for (const user of [ended!, removed!, unpaid!]) expect(await titles(user)).toEqual([]);
+  });
+
+  it('sends a scheduled one once when its time comes, and allows changes only before', async () => {
+    const admin = await signInAdmin();
+    const learner = await createUser();
+    const { id } = (await admin.post('/announcements', input({ publishAt: inOneHour() }))).body
+      .announcement;
+    await publishDue();
+    expect(await titles(learner)).toEqual([]);
+
+    const change = input({ title: 'Live class on Sunday', publishAt: inOneHour() });
+    expect((await admin.put(`/announcements/${id}`, change)).status).toBe(200);
+    await makeDue();
+    await Promise.all([publishDue(), publishDue()]);
+    await publishDue();
+    expect(await titles(learner)).toEqual(['Live class on Sunday']);
+    expect((await admin.put(`/announcements/${id}`, change)).body.error.code).toBe('ALREADY_SENT');
+    expect((await admin.get('/announcements?status=scheduled')).body.total).toBe(0);
+  });
+
+  it('disappears for learners when it is deleted', async () => {
+    const admin = await signInAdmin();
+    const learner = await createUser();
+    const { id } = (await admin.post('/announcements', input())).body.announcement;
+    expect((await admin.delete(`/announcements/${id}`)).status).toBe(204);
+    expect(await titles(learner)).toEqual([]);
+    expect((await admin.delete(`/announcements/${id}`)).status).toBe(404);
+  });
+
+  it('refuses incomplete announcements', async () => {
+    const admin = await signInAdmin();
+    const course = await createCourse();
+    for (const over of [
+      { title: '' },
+      { title: 'Two\nlines' },
+      { body: ' ' },
+      { body: 'x'.repeat(2001) },
+      { audience: 'course' },
+      { audienceId: course.id },
+      { audience: 'everyone' },
+      { publishAt: new Date(Date.now() - 60_000).toISOString() },
+      { sentAt: new Date().toISOString() },
+    ]) {
+      const res = await admin.post('/announcements', input(over));
+      expect(res.status, JSON.stringify(over).slice(0, 60)).toBe(400);
+    }
+    const missing = input({ audience: 'course', audienceId: crypto.randomUUID() });
+    expect((await admin.post('/announcements', missing)).body.error.code).toBe('INVALID_REFERENCE');
+    // The tests in this file run without a mail server.
+    const email = await admin.post('/announcements', input({ sendEmail: true }));
+    expect(email.body.error.code).toBe('EMAIL_NOT_SET_UP');
+    expect(await prisma.announcement.count()).toBe(0);
+  });
+
+  it('lets learners read only their own notifications', async () => {
+    const admin = await signInAdmin();
+    const [learner, other] = [await createUser(), await createUser()];
+    await admin.post('/announcements', input({ title: 'First' }));
+    await admin.post('/announcements', input({ title: 'Second' }));
+    const unread = async (user: typeof learner) =>
+      (await inbox(user, 'get', '/unread')).body.unread;
+
+    expect((await request(app).get('/api/v1/me/notifications')).status).toBe(401);
+    const { notifications } = (await inbox(learner, 'get')).body;
+    expect((await inbox(other, 'put', `/${notifications[0].id}/read`)).status).toBe(404);
+    expect((await inbox(learner, 'put', `/${notifications[0].id}/read`)).status).toBe(204);
+    expect(await unread(learner)).toBe(1);
+    expect((await inbox(learner, 'get', '?show=unread')).body).toMatchObject({ total: 1, unread: 1 });
+    expect((await inbox(learner, 'put', '/read')).status).toBe(204);
+    expect(await unread(learner)).toBe(0);
+    expect(await unread(other)).toBe(2);
+    const noCsrf = await request(app)
+      .put('/api/v1/me/notifications/read')
+      .set('Cookie', cookiesFor(other));
+    expect(noCsrf.status).toBe(403);
+  });
+});
+
+describe('Platform settings', () => {
+  const contact = {
+    supportEmail: 'help@example.test',
+    supportPhone: '+91 98765 43210',
+    supportHours: 'Monday to Friday, 10 AM to 6 PM',
+    address: '1 Main Road\nBengaluru',
+  };
+  const shown = async () => (await request(app).get('/api/v1/contact-details')).body.contact;
+
+  it('shows saved contact details to visitors, and logs only real changes', async () => {
+    const admin = await signInAdmin();
+    expect(Object.values(await shown())).toEqual([null, null, null, null]);
+    expect((await admin.put('/settings', contact)).status).toBe(200);
+    expect(await shown()).toEqual(contact);
+
+    await admin.put('/settings', contact);
+    await admin.put('/settings', { ...contact, supportPhone: null, supportHours: ' ' });
+    expect(await shown()).toMatchObject({ supportPhone: null, supportHours: null });
+    const { logs } = (await admin.get('/audit-log?area=settings')).body;
+    expect(logs.map((l: { metadata: { changed: string[] } }) => l.metadata.changed)).toEqual([
+      ['supportPhone', 'supportHours'],
+      ['supportEmail', 'supportPhone', 'supportHours', 'address'],
+    ]);
+  });
+
+  it('refuses bad details and unknown settings', async () => {
+    const admin = await signInAdmin();
+    for (const over of [{ supportEmail: 'nope' }, { supportPhone: 'call us' }, { razorpayKey: 'x' }]) {
+      expect((await admin.put('/settings', { ...contact, ...over })).status).toBe(400);
+    }
+  });
+
+  it('says what is set up without showing any secret', async () => {
+    const res = await (await signInAdmin()).get('/settings');
+    expect(Object.keys(res.body.connections).sort()).toEqual(
+      ['email', 'emailFrom', 'razorpay', 'webhookUrl'].sort(),
+    );
+    for (const secret of ['RAZORPAY_KEY_SECRET', 'RAZORPAY_WEBHOOK_SECRET', 'JWT_ACCESS_SECRET']) {
+      expect(res.text).not.toContain(process.env[secret]);
+    }
   });
 });
 

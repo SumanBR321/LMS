@@ -22,6 +22,9 @@ export function formatInrFromPaise(paise: number): string {
   }).format(paise / 100);
 }
 
+/** The number people see for an order, such as JL-000123. */
+export const formatOrderNumber = (number: number) => `JL-${String(number).padStart(6, '0')}`;
+
 /** Format an ISO-8601 UTC timestamp for display in IST (Asia/Kolkata). */
 export function formatIstDateTime(isoUtc: string | Date): string {
   const date = typeof isoUtc === 'string' ? new Date(isoUtc) : isoUtc;

@@ -26,7 +26,7 @@ export default function AdminPaymentsPage() {
         <ListView
           list={list}
           columns={columns}
-          search="Search student or full Razorpay ID"
+          search="Search student, order no. or Razorpay ID"
           filters={[{ name: 'status', label: 'Filter by status', options: statusOptions('order') }]}
           empty={{
             icon: <CreditCard className="h-8 w-8" aria-hidden="true" />,

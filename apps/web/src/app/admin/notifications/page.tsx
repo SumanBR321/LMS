@@ -1,117 +1,185 @@
 'use client';
 
 import * as React from 'react';
-import { Send } from 'lucide-react';
+import { Megaphone, Plus } from 'lucide-react';
+import { formatIstDateTime } from '@jaskron/shared';
+import { AnnouncementDialog } from '@/components/admin/AnnouncementDialog';
+import { ListView, type Column } from '@/components/admin/ListView';
+import { Notice, PageHeader } from '@/components/admin/PageHeader';
+import { StatusBadge, statusOptions } from '@/components/admin/StatusBadge';
+import { FormAlert } from '@/components/auth/FormAlert';
 import { DashboardShell } from '@/components/layout/DashboardShell';
-import { ADMIN_NAV_ITEMS } from '@/lib/admin-nav';
-import { Card } from '@/components/ui/Card';
-import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
+import { ConfirmDialog } from '@/components/ui/Feedback';
+import { adminErrorMessage, deleteAnnouncement, type AdminAnnouncement } from '@/lib/admin-api';
+import { ADMIN_NAV_ITEMS } from '@/lib/admin-nav';
+import { useList } from '@/lib/use-list';
 
-export default function AdminNotificationsPage() {
-  const [title, setTitle] = React.useState('');
-  const [audience, setAudience] = React.useState('all');
-  const [message, setMessage] = React.useState('');
-  const [sentList, setSentList] = React.useState([
-    {
-      id: 'n1',
-      title: 'Assignment 3 deadline extended',
-      audience: 'Cybersecurity & Ethical Hacking',
-      sentAt: '06 Dec 2026',
-    },
-  ]);
+type Dialog = { kind: 'new' } | { kind: 'edit' | 'delete'; item: AdminAnnouncement } | null;
 
-  const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    if (!title.trim() || !message.trim()) return;
-    setSentList((prev) => [
-      { id: String(Date.now()), title: title.trim(), audience, sentAt: 'Just now' },
-      ...prev,
-    ]);
-    setTitle('');
-    setMessage('');
+const columns = (open: (dialog: Dialog) => void): Column<AdminAnnouncement>[] => [
+  {
+    header: 'Announcement',
+    cell: (a) => (
+      <>
+        <span className="block font-semibold break-words text-[var(--text-heading)]">{a.title}</span>
+        <span className="line-clamp-2 max-w-[48ch] text-xs break-words">{a.body}</span>
+      </>
+    ),
+  },
+  { header: 'Who gets it', cell: (a) => a.audienceTitle ?? 'All students' },
+  {
+    header: 'Status',
+    nowrap: true,
+    cell: (a) => (
+      <>
+        <StatusBadge kind="announcement" status={a.sentAt ? 'sent' : 'scheduled'} />
+        <span className="mt-1 block text-xs">{formatIstDateTime(a.sentAt ?? a.publishAt)}</span>
+      </>
+    ),
+  },
+  {
+    header: 'Read',
+    right: true,
+    nowrap: true,
+    cell: (a) => (a.sentAt ? `${a.read} of ${a.people}` : ''),
+  },
+  {
+    header: 'Emails',
+    right: true,
+    nowrap: true,
+    cell: (a) =>
+      !a.sendEmail ? (
+        'No'
+      ) : !a.sentAt ? (
+        'Yes'
+      ) : (
+        <>
+          <span className="block">{a.emailed} sent</span>
+          {a.emailsWaiting > 0 && <span className="block text-xs">{a.emailsWaiting} waiting</span>}
+          {a.emailsNotSent > 0 && (
+            <span className="block text-xs font-semibold text-[#B91C1C]">
+              {a.emailsNotSent} not sent
+            </span>
+          )}
+        </>
+      ),
+  },
+  {
+    header: 'Actions',
+    right: true,
+    cell: (item) => (
+      <span className="inline-flex flex-col gap-2 xl:flex-row">
+        {!item.sentAt && (
+          <Button
+            variant="secondary"
+            size="sm"
+            aria-label={`Edit ${item.title}`}
+            onClick={() => open({ kind: 'edit', item })}
+          >
+            Edit
+          </Button>
+        )}
+        <Button
+          variant="secondary"
+          size="sm"
+          aria-label={`Delete ${item.title}`}
+          onClick={() => open({ kind: 'delete', item })}
+        >
+          Delete
+        </Button>
+      </span>
+    ),
+  },
+];
+
+export default function AdminAnnouncementsPage() {
+  const list = useList<AdminAnnouncement>('/admin/announcements', 'announcements');
+  const [dialog, setDialog] = React.useState<Dialog>(null);
+  const [notice, setNotice] = React.useState<string | null>(null);
+  const [problem, setProblem] = React.useState<string | null>(null);
+  const [deleting, setDeleting] = React.useState(false);
+
+  const open = (next: Dialog) => {
+    setNotice(null);
+    setProblem(null);
+    setDialog(next);
+  };
+  const close = () => setDialog(null);
+  const done = (message: string) => {
+    close();
+    setNotice(message);
+    list.reload();
+  };
+
+  const remove = async (item: AdminAnnouncement) => {
+    setDeleting(true);
+    try {
+      await deleteAnnouncement(item.id);
+      done(`"${item.title}" is deleted.`);
+    } catch (err) {
+      setProblem(adminErrorMessage(err));
+      close();
+    } finally {
+      setDeleting(false);
+    }
   };
 
   return (
-    <DashboardShell
-      title="Announcements"
-      navItems={ADMIN_NAV_ITEMS}
-    >
-      <div className="grid gap-6 lg:grid-cols-12">
-        <Card className="lg:col-span-7">
-          <h2 className="text-lg font-semibold text-[var(--text-heading)]">
-            Compose Announcement
-          </h2>
-          <p className="mt-1 text-xs text-[var(--text-secondary)]">
-            Delivered via in-app notification bell and queued email.
-          </p>
-
-          <form onSubmit={handleSubmit} className="mt-5 space-y-4">
-            <Input
-              label="Title"
-              required
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="e.g. Live Q&A scheduled this Saturday"
-            />
-
-            <div className="flex flex-col gap-1.5">
-              <label htmlFor="ann-aud" className="text-sm font-medium text-[var(--text-heading)]">
-                Audience
-              </label>
-              <select
-                id="ann-aud"
-                value={audience}
-                onChange={(e) => setAudience(e.target.value)}
-                className="h-10 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-heading)]"
-              >
-                <option value="all">All registered learners</option>
-                <option value="Cybersecurity & Ethical Hacking">
-                  Course: Cybersecurity &amp; Ethical Hacking
-                </option>
-                <option value="AI & Machine Learning Fundamentals">
-                  Course: AI &amp; Machine Learning Fundamentals
-                </option>
-              </select>
-            </div>
-
-            <div className="flex flex-col gap-1.5">
-              <label htmlFor="ann-msg" className="text-sm font-medium text-[var(--text-heading)]">
-                Message <span className="text-[#DC2626]">*</span>
-              </label>
-              <textarea
-                id="ann-msg"
-                rows={4}
-                required
-                value={message}
-                onChange={(e) => setMessage(e.target.value)}
-                placeholder="Write your announcement..."
-                className="w-full rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-3 text-sm text-[var(--text-heading)] focus:border-[var(--orange-600)] focus:outline-none"
-              />
-            </div>
-
-            <Button type="submit" variant="primary" size="md" leadingIcon={<Send className="h-4 w-4" />}>
-              Send announcement
+    <DashboardShell title="Announcements" navItems={ADMIN_NAV_ITEMS}>
+      <div className="space-y-6">
+        <PageHeader
+          title="Announcements"
+          description="Messages to students. They appear under Notifications, and by email if you choose."
+          action={
+            <Button
+              variant="primary"
+              size="md"
+              leadingIcon={<Plus className="h-4 w-4" />}
+              onClick={() => open({ kind: 'new' })}
+            >
+              New Announcement
             </Button>
-          </form>
-        </Card>
-
-        <Card className="lg:col-span-5">
-          <h3 className="text-base font-semibold text-[var(--text-heading)]">
-            Recent Announcements
-          </h3>
-          <ul className="mt-4 divide-y divide-[var(--border-subtle)] text-sm">
-            {sentList.map((item) => (
-              <li key={item.id} className="py-3">
-                <p className="font-medium text-[var(--text-heading)]">{item.title}</p>
-                <p className="mt-0.5 text-xs text-[var(--text-muted)]">
-                  {item.audience} · {item.sentAt}
-                </p>
-              </li>
-            ))}
-          </ul>
-        </Card>
+          }
+        />
+        {problem && <FormAlert message={problem} className="" />}
+        {notice && <Notice>{notice}</Notice>}
+        <ListView
+          list={list}
+          columns={columns(open)}
+          search="Search titles"
+          filters={[
+            { name: 'status', label: 'Filter by status', options: statusOptions('announcement') },
+          ]}
+          empty={{
+            icon: <Megaphone className="h-8 w-8" aria-hidden="true" />,
+            title: 'No announcements yet',
+            description: 'Write one to tell students about news or changes.',
+          }}
+        />
       </div>
+      {dialog?.kind === 'new' && (
+        <AnnouncementDialog announcement={null} onClose={close} onDone={done} />
+      )}
+      {dialog?.kind === 'edit' && (
+        <AnnouncementDialog announcement={dialog.item} onClose={close} onDone={done} />
+      )}
+      {dialog?.kind === 'delete' && (
+        <ConfirmDialog
+          open
+          title="Delete this announcement?"
+          description={
+            dialog.item.sentAt
+              ? `"${dialog.item.title}" will disappear from every student's notifications. Emails that were already sent cannot be called back.`
+              : `"${dialog.item.title}" will not be sent.`
+          }
+          confirmLabel="Delete"
+          destructive
+          loading={deleting}
+          onCancel={close}
+          onConfirm={() => void remove(dialog.item)}
+        />
+      )}
     </DashboardShell>
   );
 }

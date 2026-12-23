@@ -1,7 +1,7 @@
 import type { CourseStatus, EnrollmentStatus } from '@jaskron/shared';
 import { ApiError, apiClient } from '@/lib/api-client';
 import { authErrorMessage } from '@/lib/auth-api';
-import type { CatalogLesson } from '@/lib/catalog';
+import type { CatalogLesson, ContactDetails } from '@/lib/catalog';
 
 export interface AdminCourseRow {
   id: string;
@@ -98,6 +98,7 @@ export interface AdminStudentRow {
   status: StudentStatus;
   createdAt: string;
   lastLoginAt: string | null;
+  deletionRequestedAt: string | null;
   courseCount: number;
 }
 
@@ -128,6 +129,7 @@ export type OrderStatus =
 
 export interface AdminOrder {
   id: string;
+  number: number;
   status: OrderStatus;
   totalPaise: number;
   razorpayOrderId: string | null;
@@ -204,6 +206,44 @@ export interface CourseReportRow {
   completed: number;
 }
 
+export interface AnnouncementInput {
+  title: string;
+  body: string;
+  audience: 'all' | 'course' | 'bundle';
+  audienceId: string | null;
+  sendEmail: boolean;
+  /** Null sends it now. */
+  publishAt: string | null;
+}
+
+export interface AdminAnnouncement extends AnnouncementInput {
+  id: string;
+  publishAt: string;
+  sentAt: string | null;
+  audienceTitle: string | null;
+  people: number;
+  read: number;
+  emailed: number;
+  emailsWaiting: number;
+  emailsNotSent: number;
+}
+
+export interface AudienceSize {
+  people: number;
+  emails: number;
+  emailReady: boolean;
+}
+
+export interface AdminSettings {
+  contact: ContactDetails;
+  connections: {
+    razorpay: 'live' | 'test' | 'off';
+    webhookUrl: string;
+    email: boolean;
+    emailFrom: string;
+  };
+}
+
 export type AuditMetadata = Record<string, unknown>;
 
 export interface AuditEntry {
@@ -241,6 +281,7 @@ export interface AdminDashboard {
   enrollmentsPerCourse: { title: string; count: number }[];
   recentOrders: AdminOrder[];
   paymentsToReview: number;
+  deletionRequests: number;
 }
 
 const send = <T>(method: 'POST' | 'PUT' | 'DELETE', path: string, body?: object) =>
@@ -307,6 +348,15 @@ export const saveCoupon = (id: string, input: CouponInput) =>
   send<void>('PUT', `/coupons/${id}`, input);
 export const deleteCoupon = (id: string) => send<void>('DELETE', `/coupons/${id}`);
 
+export const createAnnouncement = (input: AnnouncementInput) =>
+  send<{ announcement: AdminAnnouncement }>('POST', '/announcements', input);
+export const saveAnnouncement = (id: string, input: AnnouncementInput) =>
+  send<{ announcement: AdminAnnouncement }>('PUT', `/announcements/${id}`, input);
+export const deleteAnnouncement = (id: string) => send<void>('DELETE', `/announcements/${id}`);
+
+export const saveContact = (contact: ContactDetails) =>
+  send<{ contact: ContactDetails }>('PUT', '/settings', contact).then((res) => res.contact);
+
 export const fieldLabels: Record<string, string> = {
   title: 'Title',
   name: 'Name',
@@ -320,7 +370,7 @@ export const fieldLabels: Record<string, string> = {
   compareAtPaise: 'Price before discount',
   accessDays: 'Days of access',
   durationSec: 'Length',
-  body: 'Lesson text',
+  body: 'Text',
   courseIds: 'Courses',
   courses: 'Courses',
   reason: 'Reason',
@@ -335,6 +385,14 @@ export const fieldLabels: Record<string, string> = {
   minAmountPaise: 'Smallest order',
   itemIds: 'Courses and bundles',
   active: 'On or off',
+  audience: 'Who gets it',
+  audienceId: 'Course or bundle',
+  sendEmail: 'Email',
+  publishAt: 'Time',
+  supportEmail: 'Support email',
+  supportPhone: 'Support phone',
+  supportHours: 'Working hours',
+  address: 'Office address',
 };
 
 /** Names the fields the API refused, so an administrator knows what to correct. */

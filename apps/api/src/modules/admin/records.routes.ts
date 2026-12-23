@@ -44,6 +44,7 @@ adminRecordsRouter.get('/dashboard', async (req, res, next) => {
       perCourse,
       recentOrders,
       paymentsToReview,
+      deletionRequests,
     ] = await Promise.all([
       prisma.user.count({ where: { role: 'learner' } }),
       prisma.user.count({ where: { role: 'learner', createdAt: inPeriod } }),
@@ -68,6 +69,10 @@ adminRecordsRouter.get('/dashboard', async (req, res, next) => {
         select: orderSelect,
       }),
       prisma.webhookEvent.count({ where: { status: 'failed', createdAt: inPeriod } }),
+      // Suspended accounts have been dealt with.
+      prisma.user.count({
+        where: { deletionRequestedAt: { not: null }, status: { not: 'suspended' } },
+      }),
     ]);
 
     const top = perCourse.slice(0, 4);
@@ -83,8 +88,9 @@ adminRecordsRouter.get('/dashboard', async (req, res, next) => {
         ...top.map((c) => ({ title: titles.get(c.courseId) ?? 'Course', count: c._count._all })),
         ...(others > 0 ? [{ title: 'Other courses', count: others }] : []),
       ],
-      recentOrders: await toOrderRows(recentOrders),
+      recentOrders: toOrderRows(recentOrders),
       paymentsToReview,
+      deletionRequests,
     });
   } catch (err) {
     next(err);
@@ -100,12 +106,15 @@ adminRecordsRouter.get('/payments', async (req, res, next) => {
           .optional(),
       })
       .parse(req.query);
+    // Order numbers are shown as JL-000123.
+    const number = /^JL-(\d{1,9})$/i.exec(q ?? '')?.[1];
     const where: Prisma.OrderWhereInput = {
       ...(status && { status }),
       ...(q && {
         OR: [
           { user: learnerMatches(q) },
           { razorpayOrderId: q },
+          ...(number ? [{ number: Number(number) }] : []),
           { payments: { some: { razorpayPaymentId: q } } },
         ],
       }),
@@ -119,7 +128,7 @@ adminRecordsRouter.get('/payments', async (req, res, next) => {
         select: orderSelect,
       }),
     ]);
-    res.status(200).json({ orders: await toOrderRows(orders), total, ...paging });
+    res.status(200).json({ orders: toOrderRows(orders), total, ...paging });
   } catch (err) {
     next(err);
   }
@@ -172,12 +181,15 @@ const AREAS = {
   courses: ['course', 'module', 'lesson', 'category'],
   bundles: ['bundle'],
   coupons: ['coupon'],
+  announcements: ['announcement'],
+  settings: ['settings'],
 };
+const areaNames = Object.keys(AREAS) as [keyof typeof AREAS, ...(keyof typeof AREAS)[]];
 
 adminRecordsRouter.get('/audit-log', async (req, res, next) => {
   try {
     const { area, ...paging } = pageSchema
-      .extend({ area: z.enum(['students', 'enrollments', 'courses', 'bundles', 'coupons']).optional() })
+      .extend({ area: z.enum(areaNames).optional() })
       .parse(req.query);
     const where: Prisma.AuditLogWhereInput = area ? { entityType: { in: AREAS[area] } } : {};
     const [total, logs] = await Promise.all([

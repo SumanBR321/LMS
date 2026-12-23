@@ -274,6 +274,8 @@ authRouter.get('/me', requireAuth, async (req, res, next) => {
         status: true,
         emailVerifiedAt: true,
         mustChangePassword: true,
+        announcementEmails: true,
+        deletionRequestedAt: true,
       },
     });
     res.status(200).json({ user });

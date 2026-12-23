@@ -1,11 +1,13 @@
 import { Router } from 'express';
 import { requireAuth, requireRole } from '../../middleware/auth.js';
+import { adminAnnouncementsRouter } from './announcements.routes.js';
 import { adminBundlesRouter } from './bundles.routes.js';
 import { adminCouponsRouter } from './coupons.routes.js';
 import { adminCoursesRouter } from './courses.routes.js';
 import { adminEnrollmentsRouter } from './enrollments.routes.js';
 import { adminRecordsRouter } from './records.routes.js';
 import { adminReportsRouter } from './reports.routes.js';
+import { adminSettingsRouter } from './settings.routes.js';
 import { adminStudentsRouter } from './students.routes.js';
 
 /** Everything here needs a signed-in administrator. Each router also checks CSRF tokens. */
@@ -20,4 +22,6 @@ adminRouter.use(
   adminEnrollmentsRouter,
   adminRecordsRouter,
   adminReportsRouter,
+  adminAnnouncementsRouter,
+  adminSettingsRouter,
 );

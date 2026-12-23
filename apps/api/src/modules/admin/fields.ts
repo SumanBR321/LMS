@@ -1,8 +1,11 @@
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
+import { pageOf, pageSchema } from '../../lib/paging.js';
 import { AppError } from '../../middleware/error.js';
 
 /** Input rules and small helpers shared by the admin routes. */
+
+export { pageOf, pageSchema };
 
 export const id = z.string().uuid();
 export const title = z.string().trim().min(2).max(200);
@@ -28,16 +31,7 @@ export const statusSchema = z
   .object({ status: z.enum(['draft', 'published', 'archived']) })
   .strict();
 
-export const pageSchema = z.object({
-  page: z.coerce.number().int().min(1).max(1000).default(1),
-  pageSize: z.coerce.number().int().min(1).max(100).default(20),
-});
 export const searchSchema = pageSchema.extend({ q: z.string().trim().max(100).optional() });
-
-export const pageOf = ({ page, pageSize }: z.infer<typeof pageSchema>) => ({
-  skip: (page - 1) * pageSize,
-  take: pageSize,
-});
 
 export const contains = (q: string) => ({ contains: q, mode: 'insensitive' as const });
 

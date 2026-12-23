@@ -1,18 +1,11 @@
 import Link from 'next/link';
-import { formatInrFromPaise, formatIstDateTime } from '@jaskron/shared';
+import { formatInrFromPaise, formatIstDateTime, formatOrderNumber } from '@jaskron/shared';
 import type { Column } from '@/components/admin/ListView';
 import { StatusBadge } from '@/components/admin/StatusBadge';
 import type { AdminOrder } from '@/lib/admin-api';
+import { paymentMethod } from '@/lib/orders-api';
 
-const METHODS: Record<string, string> = {
-  upi: 'UPI',
-  card: 'Card',
-  netbanking: 'Net banking',
-  wallet: 'Wallet',
-  emi: 'EMI',
-};
-
-/** `withIds` adds the Razorpay ids, for looking an order up there. */
+/** `withIds` adds the order number, and the Razorpay ids for looking an order up there. */
 export function orderColumns({
   withLearner,
   withIds,
@@ -40,7 +33,7 @@ export function orderColumns({
         <>
           <span className="block text-[var(--text-heading)]">{o.items.join(', ')}</span>
           {withIds &&
-            [o.razorpayOrderId, ...o.payments.map((p) => p.razorpayPaymentId)].map((id) => (
+            [formatOrderNumber(o.number), o.razorpayOrderId, ...o.payments.map((p) => p.razorpayPaymentId)].map((id) => (
               <span key={id} className="block font-mono text-xs text-[var(--text-muted)]">
                 {id}
               </span>
@@ -58,7 +51,7 @@ export function orderColumns({
             <span className="block font-medium text-[var(--text-heading)]">
               {formatInrFromPaise(o.totalPaise)}
             </span>
-            {method && <span className="block text-xs">{METHODS[method] ?? method}</span>}
+            {method && <span className="block text-xs">{paymentMethod(method)}</span>}
           </>
         );
       },

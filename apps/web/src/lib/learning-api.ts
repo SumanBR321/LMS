@@ -41,7 +41,15 @@ export interface Dashboard {
   stats: { enrolled: number; completed: number; progressPct: number; pendingAssignments: number };
   enrollments: MyCourse[];
   nextSession: LiveSession | null;
-  notifications: { id: string; title: string; body: string | null; createdAt: string }[];
+  notifications: Omit<Notification, 'readAt'>[];
+}
+
+export interface Notification {
+  id: string;
+  title: string;
+  body: string | null;
+  readAt: string | null;
+  createdAt: string;
 }
 
 export interface PlayerLesson {
@@ -82,6 +90,10 @@ export const completeLesson = (lessonId: string) =>
   apiClient<{ progress: CourseProgress }>(`/lessons/${lessonId}/complete`, {
     method: 'POST',
   }).then((res) => res.progress);
+
+export const markRead = (id: string) =>
+  apiClient<void>(`/me/notifications/${id}/read`, { method: 'PUT' });
+export const markAllRead = () => apiClient<void>('/me/notifications/read', { method: 'PUT' });
 
 /** Where to continue a course. Without lessons yet, the course page explains that. */
 export const resumePath = ({ course, resumeLesson }: Pick<MyCourse, 'course' | 'resumeLesson'>) =>

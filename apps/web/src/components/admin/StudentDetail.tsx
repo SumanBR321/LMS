@@ -128,6 +128,17 @@ export function StudentDetail({ id }: { id: string }) {
 
       {problem && <FormAlert message={problem} className="" />}
       {notice && <Notice>{notice}</Notice>}
+      {student.deletionRequestedAt && (
+        <p
+          role="status"
+          className="rounded-[var(--radius-md)] border border-[#FDE68A] bg-[#FEF9C3] px-4 py-2.5 text-sm text-[#854D0E]"
+        >
+          Asked on {formatDate(student.deletionRequestedAt)} for this account to be deleted.
+          {suspended
+            ? ' It is suspended, so nobody can log in to it.'
+            : ' Suspend it to close it for now. Their details stay stored until they are erased.'}
+        </p>
+      )}
 
       <Card compact>
         <dl className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">

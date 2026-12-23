@@ -47,6 +47,7 @@ export const config = {
     '/learn/:path*',
     '/live-sessions/:path*',
     '/my-courses/:path*',
+    '/notifications/:path*',
     '/orders/:path*',
     '/profile/:path*',
     '/progress/:path*',

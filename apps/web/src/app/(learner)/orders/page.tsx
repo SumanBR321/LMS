@@ -1,145 +1,125 @@
-import Link from 'next/link';
-import { Download } from 'lucide-react';
-import { DashboardShell } from '@/components/layout/DashboardShell';
-import { LEARNER_NAV_ITEMS } from '@/lib/learner-nav';
-import { Card } from '@/components/ui/Card';
-import { Badge, type BadgeVariant } from '@/components/ui/Badge';
-import { Button } from '@/components/ui/Button';
-import { formatInrFromPaise } from '@jaskron/shared';
+'use client';
 
-interface OrderRecord {
-  id: string;
-  date: string;
-  item: string;
-  amountPaise: number;
-  status: 'paid' | 'pending' | 'failed' | 'refunded';
+import Link from 'next/link';
+import { Receipt } from 'lucide-react';
+import { formatInrFromPaise, formatOrderNumber } from '@jaskron/shared';
+import { DataTable, Pages, type Column } from '@/components/admin/ListView';
+import { PageHeader } from '@/components/admin/PageHeader';
+import { StatusBadge } from '@/components/admin/StatusBadge';
+import { DashboardShell } from '@/components/layout/DashboardShell';
+import { LoadState } from '@/components/learner/LoadState';
+import { Button } from '@/components/ui/Button';
+import { Card } from '@/components/ui/Card';
+import { EmptyState } from '@/components/ui/Feedback';
+import { formatDate } from '@/lib/catalog-format';
+import { LEARNER_NAV_ITEMS } from '@/lib/learner-nav';
+import { hasReceipt, type MyOrder } from '@/lib/orders-api';
+import { useList } from '@/lib/use-list';
+
+const itemNames = (order: MyOrder) => order.items.map((i) => i.title).join(', ');
+
+function ReceiptLink({ order }: { order: MyOrder }) {
+  return (
+    <Link href={`/orders/${order.id}`} aria-label={`Receipt for ${formatOrderNumber(order.number)}`}>
+      <Button variant="secondary" size="sm">
+        Receipt
+      </Button>
+    </Link>
+  );
 }
 
-const ORDERS: OrderRecord[] = [
+const columns: Column<MyOrder>[] = [
   {
-    id: 'JSK-ORD-2026-0142',
-    date: '18 Nov 2026',
-    item: 'Cybersecurity & Ethical Hacking',
-    amountPaise: 499900,
-    status: 'paid',
+    header: 'Order no.',
+    nowrap: true,
+    cell: (o) => (
+      <span className="font-mono text-[13px] text-[var(--text-heading)]">
+        {formatOrderNumber(o.number)}
+      </span>
+    ),
+  },
+  { header: 'Date', nowrap: true, cell: (o) => formatDate(o.createdAt) },
+  {
+    header: 'Item',
+    cell: (o) => <span className="font-medium text-[var(--text-heading)]">{itemNames(o)}</span>,
   },
   {
-    id: 'JSK-ORD-2026-0118',
-    date: '02 Oct 2026',
-    item: 'AI & Data Analytics Complete Bundle',
-    amountPaise: 599900,
-    status: 'paid',
+    header: 'Amount',
+    right: true,
+    cell: (o) => (
+      <span className="font-medium text-[var(--text-heading)]">{formatInrFromPaise(o.totalPaise)}</span>
+    ),
   },
-  {
-    id: 'JSK-ORD-2026-0095',
-    date: '14 Sep 2026',
-    item: 'Data Analyst & Power BI',
-    amountPaise: 349900,
-    status: 'failed',
-  },
+  { header: 'Status', cell: (o) => <StatusBadge kind="order" status={o.status} /> },
+  { header: 'Receipt', right: true, cell: (o) => hasReceipt(o) && <ReceiptLink order={o} /> },
 ];
 
-const statusVariant: Record<OrderRecord['status'], BadgeVariant> = {
-  paid: 'success',
-  pending: 'warning',
-  failed: 'danger',
-  refunded: 'neutral',
-};
-
 export default function OrdersPage() {
+  const list = useList<MyOrder>('/orders', 'orders');
+  const { rows } = list;
+  const browse = (
+    <Link href="/courses">
+      <Button variant="secondary" size="md">
+        Browse courses
+      </Button>
+    </Link>
+  );
+
   return (
-    <DashboardShell title="Orders & Receipts" navItems={LEARNER_NAV_ITEMS}>
+    <DashboardShell title="Orders" navItems={LEARNER_NAV_ITEMS}>
       <div className="space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h2 className="text-2xl font-semibold text-[var(--text-heading)]">My Orders</h2>
-            <p className="mt-1 text-sm text-[var(--text-secondary)]">
-              View payment status and download receipts for your purchases.
-            </p>
-          </div>
-          <Link href="/courses">
-            <Button variant="secondary" size="md">
-              Browse courses
-            </Button>
-          </Link>
-        </div>
-
-        {/* Desktop table */}
-        <Card flush className="hidden overflow-hidden md:block">
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-left text-sm">
-              <thead>
-                <tr className="border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-xs font-semibold text-[var(--text-secondary)]">
-                  <th className="px-5 py-3">Order no.</th>
-                  <th className="px-5 py-3">Date</th>
-                  <th className="px-5 py-3">Item</th>
-                  <th className="px-5 py-3 text-right">Amount</th>
-                  <th className="px-5 py-3">Status</th>
-                  <th className="px-5 py-3 text-right">Receipt</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--border-subtle)]">
-                {ORDERS.map((order) => (
-                  <tr key={order.id} className="hover:bg-[var(--bg-subtle)]">
-                    <td className="px-5 py-3.5 font-mono text-[13px] text-[var(--text-heading)]">
-                      {order.id}
-                    </td>
-                    <td className="px-5 py-3.5 text-[var(--text-secondary)]">{order.date}</td>
-                    <td className="px-5 py-3.5 font-medium text-[var(--text-heading)]">
-                      {order.item}
-                    </td>
-                    <td className="px-5 py-3.5 text-right font-medium tabular-nums text-[var(--text-heading)]">
-                      {formatInrFromPaise(order.amountPaise)}
-                    </td>
-                    <td className="px-5 py-3.5">
-                      <Badge variant={statusVariant[order.status]} className="capitalize">
-                        {order.status}
-                      </Badge>
-                    </td>
-                    <td className="px-5 py-3.5 text-right">
-                      {order.status === 'paid' ? (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          leadingIcon={<Download className="h-3.5 w-3.5" />}
-                        >
-                          Receipt
-                        </Button>
-                      ) : (
-                        <span className="text-xs text-[var(--text-muted)]">—</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </Card>
-
-        {/* Mobile stacked cards */}
-        <div className="space-y-3 md:hidden">
-          {ORDERS.map((order) => (
-            <Card key={order.id} compact>
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <p className="font-mono text-xs text-[var(--text-muted)]">{order.id}</p>
-                  <p className="mt-1 text-sm font-semibold text-[var(--text-heading)]">
-                    {order.item}
-                  </p>
-                </div>
-                <Badge variant={statusVariant[order.status]} className="capitalize">
-                  {order.status}
-                </Badge>
-              </div>
-              <div className="mt-3 flex items-center justify-between border-t border-[var(--border-subtle)] pt-3 text-sm">
-                <span className="text-xs text-[var(--text-secondary)]">{order.date}</span>
-                <span className="font-semibold tabular-nums text-[var(--text-heading)]">
-                  {formatInrFromPaise(order.amountPaise)}
-                </span>
-              </div>
+        <PageHeader
+          title="My Orders"
+          description="See what you bought, and open or print your receipts."
+          action={rows && rows.length > 0 ? browse : undefined}
+        />
+        {!rows ? (
+          <LoadState error={list.error} onRetry={list.reload} />
+        ) : rows.length === 0 ? (
+          <EmptyState
+            icon={<Receipt className="h-8 w-8" aria-hidden="true" />}
+            title="No orders yet"
+            description="Courses and bundles you buy appear here with their receipts."
+            action={browse}
+          />
+        ) : (
+          <>
+            <Card flush className="hidden overflow-hidden md:block">
+              <DataTable columns={columns} rows={rows} />
             </Card>
-          ))}
-        </div>
+            <ul className="space-y-3 md:hidden">
+              {rows.map((order) => (
+                <li key={order.id}>
+                  <Card compact>
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="font-mono text-xs text-[var(--text-muted)]">
+                          {formatOrderNumber(order.number)}
+                        </p>
+                        <p className="mt-1 text-sm font-semibold break-words text-[var(--text-heading)]">
+                          {itemNames(order)}
+                        </p>
+                      </div>
+                      <StatusBadge kind="order" status={order.status} />
+                    </div>
+                    <div className="mt-3 flex items-center justify-between gap-3 border-t border-[var(--border-subtle)] pt-3 text-sm">
+                      <div>
+                        <p className="font-semibold tabular-nums text-[var(--text-heading)]">
+                          {formatInrFromPaise(order.totalPaise)}
+                        </p>
+                        <p className="text-xs text-[var(--text-secondary)]">
+                          {formatDate(order.createdAt)}
+                        </p>
+                      </div>
+                      {hasReceipt(order) && <ReceiptLink order={order} />}
+                    </div>
+                  </Card>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+        <Pages list={list} />
       </div>
     </DashboardShell>
   );

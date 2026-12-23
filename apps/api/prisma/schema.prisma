@@ -78,19 +78,23 @@ enum CertificateStatus {
 }
 
 model User {
-  id                 String     @id @default(uuid()) @db.Uuid
-  email              String     @unique
-  phone              String?
-  passwordHash       String
-  fullName           String
-  role               UserRole   @default(learner)
-  status             UserStatus @default(pending)
-  emailVerifiedAt    DateTime?  @db.Timestamptz
-  lastLoginAt        DateTime?  @db.Timestamptz
-  avatarKey          String?
-  mustChangePassword Boolean    @default(false)
-  createdAt          DateTime   @default(now()) @db.Timestamptz
-  updatedAt          DateTime   @updatedAt @db.Timestamptz
+  id                  String     @id @default(uuid()) @db.Uuid
+  email               String     @unique
+  phone               String?
+  passwordHash        String
+  fullName            String
+  role                UserRole   @default(learner)
+  status              UserStatus @default(pending)
+  emailVerifiedAt     DateTime?  @db.Timestamptz
+  lastLoginAt         DateTime?  @db.Timestamptz
+  avatarKey           String?
+  mustChangePassword  Boolean    @default(false)
+  /// Whether announcements also come by email
+  announcementEmails  Boolean    @default(true)
+  /// When the learner asked for their account to be deleted
+  deletionRequestedAt DateTime?  @db.Timestamptz
+  createdAt           DateTime   @default(now()) @db.Timestamptz
+  updatedAt           DateTime   @updatedAt @db.Timestamptz
 
   refreshTokens  RefreshToken[]
   emailTokens    EmailToken[]
@@ -312,6 +316,8 @@ model CouponRedemption {
 
 model Order {
   id              String      @id @default(uuid()) @db.Uuid
+  /// Shown to people as JL-000123
+  number          Int         @unique @default(autoincrement())
   userId          String      @db.Uuid
   status          OrderStatus @default(created)
   subtotalPaise   BigInt
@@ -321,7 +327,6 @@ model Order {
   couponId        String?     @db.Uuid
   razorpayOrderId String?     @unique
   idempotencyKey  String
-  receiptNo       String?
   createdAt       DateTime    @default(now()) @db.Timestamptz
   updatedAt       DateTime    @updatedAt @db.Timestamptz
 
@@ -341,6 +346,8 @@ model OrderItem {
   orderId    String @db.Uuid
   itemType   String
   itemId     String @db.Uuid
+  /// The name when it was ordered, so that receipts do not change later
+  title      String
   pricePaise BigInt
 
   order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
@@ -544,12 +551,19 @@ model LiveSession {
 }
 
 model Announcement {
-  id        String   @id @default(uuid()) @db.Uuid
-  title     String
-  body      String
-  audience  String   @default("all")
-  publishAt DateTime @default(now()) @db.Timestamptz
-  createdAt DateTime @default(now()) @db.Timestamptz
+  id         String    @id @default(uuid()) @db.Uuid
+  title      String
+  body       String
+  /// `all`, `course` or `bundle`. The last two name one in `audienceId`.
+  audience   String    @default("all")
+  audienceId String?   @db.Uuid
+  sendEmail  Boolean   @default(false)
+  publishAt  DateTime  @default(now()) @db.Timestamptz
+  /// Empty while it waits for `publishAt`
+  sentAt     DateTime? @db.Timestamptz
+  createdAt  DateTime  @default(now()) @db.Timestamptz
+
+  notifications Notification[]
 }
 
 model Notification {
@@ -560,7 +574,18 @@ model Notification {
   readAt    DateTime? @db.Timestamptz
   createdAt DateTime  @default(now()) @db.Timestamptz
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  announcementId String?   @db.Uuid
+  /// When to send the email next. Empty when there is none to send.
+  emailDueAt     DateTime? @db.Timestamptz
+  emailAttempts  Int       @default(0)
+  emailedAt      DateTime? @db.Timestamptz
+
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  announcement Announcement? @relation(fields: [announcementId], references: [id], onDelete: Cascade)
+
+  @@unique([announcementId, userId])
+  @@index([userId, createdAt])
+  @@index([emailDueAt])
 }
 
 model ContactMessage {
