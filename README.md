@@ -25,7 +25,7 @@ The platform is still being built and is **not ready for real customers**.
 | A learner's orders and receipts, notifications, settings | Working from website to database. Receipts are not tax invoices |
 | Course player | Lessons, progress and completion work. Text lessons show their text; videos, documents, quizzes and assignments show "not available yet" |
 | Admin: courses, categories, modules and lessons | Working from website to database. Text lessons only: videos and files cannot be uploaded yet |
-| Admin: dashboard, bundles, coupons, students, enrollments, payments, reports, announcements, settings, audit log | Working from website to database. Refunds are made in Razorpay, not here |
+| Admin: dashboard, bundles, coupons, live sessions, students, enrollments, payments, reports, announcements, settings, audit log | Working from website to database. Refunds are made in Razorpay, not here |
 | Assignments, assessments, resources, and the admin pages for content library and certificates | Only open to the right signed-in user, but their content is still sample data |
 | Contact page, certificate check | Working. Messages appear under **Messages** and are emailed to the support address. Certificates cannot be issued yet |
 | Deleting a learner's account | Learners can ask, and administrators see the request. Erasing the personal details is not built |
@@ -117,6 +117,7 @@ Unpublishing or archiving a course also closes it for learners who have already 
 - **Bundles:** create one under **Bundles**, add at least two published courses, set a price above zero, then **Publish**. Bundles that have been ordered can be archived but not deleted. Changing a bundle later does not change what earlier buyers get.
 - **Coupons:** create one under **Coupons**, as a percentage or an amount off. You can limit the dates, the number of uses, and which courses or bundles it works for. A code cannot be renamed, and once it is part of an order it can only be turned off. An unpaid order holds its use of the coupon for 30 minutes.
 - **Reports:** choose a period under **Reports** to see revenue over time, sales per course and bundle, and how many students finished. **Export CSV** saves the table for Excel or Google Sheets. Days follow Indian time.
+- **Live sessions:** create the meeting in Google Meet, Zoom or Teams, then add its link under **Live Sessions**. Students of the course see it at once, and are reminded a day and an hour before. They are also told when you change the time or cancel.
 - **Announcements:** write one under **Announcements** for all students, the students of one course, or the buyers of one bundle. Send it now or choose a time. Students see it under **Notifications**, and by email if you tick that box and they have not turned these emails off. Deleting one removes it for everyone, but emails cannot be called back.
 - **Two-step login:** turn it on under **Settings** with an authenticator app, and keep the recovery codes somewhere safe. On the live website, every administrator must do this before anything else opens. If someone loses both phone and codes, run `npm run admin:reset-2fa -- their@email.com` on the server.
 - **Contact messages:** open **Messages**. Each one is also emailed to the support email under **Settings**, and replying to that email answers the visitor. Mark it as handled when done.
@@ -216,7 +217,7 @@ Finish the items under [Current status](#current-status) first.
 ## Keep it running
 
 - **Course and price changes** appear on the public pages within about a minute, five at most. The price charged always comes from the database.
-- **Planned prices, scheduled announcements and announcement emails** are handled by the API itself, so it must run all the time. On a host that puts idle services to sleep, they wait until it wakes up. A failed email is tried five times within two hours.
+- **Planned prices, scheduled announcements, session reminders and their emails** are handled by the API itself, so it must run all the time. On a host that puts idle services to sleep, they wait until it wakes up. A failed email is tried five times within two hours.
 - **Backups:** practise restoring one before launch and a few times a year.
 - **Payments needing attention:** a payment that does not match its order is not applied automatically. The admin dashboard shows a warning, and **Payments**, **Messages from Razorpay** says why. The API log also has `Razorpay webhook needs manual review`.
 - **Updates:** run `npm audit` monthly, update, then run the tests.

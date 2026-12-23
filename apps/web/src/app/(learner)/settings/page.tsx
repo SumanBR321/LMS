@@ -1,9 +1,9 @@
 'use client';
 
-import { AnnouncementEmails } from '@/components/auth/AnnouncementEmails';
 import { ActiveSessions } from '@/components/auth/ActiveSessions';
 import { ChangePasswordForm } from '@/components/auth/ChangePasswordForm';
 import { DeleteAccount } from '@/components/auth/DeleteAccount';
+import { EmailPreferences } from '@/components/auth/EmailPreferences';
 import { useSession } from '@/components/auth/SessionProvider';
 import { DashboardShell } from '@/components/layout/DashboardShell';
 import { Card } from '@/components/ui/Card';
@@ -24,7 +24,7 @@ export default function SettingsPage() {
         {user?.role === 'learner' && (
           <>
             <Card>
-              <AnnouncementEmails />
+              <EmailPreferences />
             </Card>
             <Card className="border-[#FECACA]">
               <DeleteAccount />

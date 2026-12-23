@@ -220,6 +220,7 @@ const AREAS = {
   bundles: ['bundle'],
   coupons: ['coupon'],
   payments: ['payment'],
+  sessions: ['session'],
   announcements: ['announcement'],
   messages: ['message'],
   settings: ['settings'],

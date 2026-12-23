@@ -293,6 +293,7 @@ authRouter.get('/me', requireAuth, async (req, res, next) => {
         emailVerifiedAt: true,
         mustChangePassword: true,
         announcementEmails: true,
+        sessionEmails: true,
         deletionRequestedAt: true,
         totpEnabledAt: true,
       },

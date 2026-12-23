@@ -1,31 +1,17 @@
 import type { Announcement, Prisma } from '@prisma/client';
 import { prisma } from '../../db/prisma.js';
-
-/** Notifications saved per statement. */
-const CHUNK = 1000;
+import { activeLearner, learnersOf, notifyMany } from './notify.js';
 
 type Audience = Pick<Announcement, 'audience' | 'audienceId'>;
 
 /** Who sees an announcement. Suspended learners do not. */
 function receives({ audience, audienceId }: Audience): Prisma.UserWhereInput {
-  const learner = { role: 'learner', status: { not: 'suspended' } } satisfies Prisma.UserWhereInput;
-  if (audience === 'all') return learner;
+  if (audience === 'all') return activeLearner;
   // A missing id must never match everyone.
   if (!audienceId) return { id: { in: [] } };
-  if (audience === 'bundle') {
-    const items = { some: { itemType: 'bundle', itemId: audienceId } };
-    return { ...learner, orders: { some: { status: 'paid', items } } };
-  }
-  return {
-    ...learner,
-    enrollments: {
-      some: {
-        courseId: audienceId,
-        status: { in: ['active', 'completed'] },
-        OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
-      },
-    },
-  };
+  if (audience === 'course') return learnersOf(audienceId);
+  const items = { some: { itemType: 'bundle', itemId: audienceId } };
+  return { ...activeLearner, orders: { some: { status: 'paid', items } } };
 }
 
 /** Only confirmed addresses, and only people who did not turn these emails off. */
@@ -45,27 +31,16 @@ export async function countAudience(audience: Audience) {
  * lock on the announcement, so it is sent once. People who join later do not get it.
  */
 export async function publish(tx: Prisma.TransactionClient, announcement: Announcement) {
-  const now = new Date();
-  const people = await tx.user.findMany({
-    where: receives(announcement),
-    select: { id: true, announcementEmails: true, emailVerifiedAt: true },
+  await notifyMany(tx, receives(announcement), {
+    kind: 'announcement',
+    announcementId: announcement.id,
+    title: announcement.title,
+    body: announcement.body,
+    byEmail: announcement.sendEmail,
   });
-  for (let i = 0; i < people.length; i += CHUNK) {
-    await tx.notification.createMany({
-      data: people.slice(i, i + CHUNK).map((user) => ({
-        userId: user.id,
-        announcementId: announcement.id,
-        title: announcement.title,
-        body: announcement.body,
-        createdAt: now,
-        emailDueAt:
-          announcement.sendEmail && user.announcementEmails && user.emailVerifiedAt ? now : null,
-      })),
-    });
-  }
   return tx.announcement.update({
     where: { id: announcement.id },
-    data: { sentAt: now },
+    data: { sentAt: new Date() },
   });
 }
 

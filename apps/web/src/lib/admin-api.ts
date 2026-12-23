@@ -262,6 +262,21 @@ export interface AudienceSize {
   emailReady: boolean;
 }
 
+export interface SessionInput {
+  courseId: string;
+  title: string;
+  startsAt: string;
+  durationMin: number;
+  joinUrl: string;
+}
+
+export interface AdminLiveSession extends SessionInput {
+  id: string;
+  courseTitle: string;
+  status: 'upcoming' | 'past' | 'cancelled';
+  learnerCount: number;
+}
+
 export interface ContactMessage {
   id: string;
   name: string;
@@ -415,6 +430,11 @@ export const saveAnnouncement = (id: string, input: AnnouncementInput) =>
   send<{ announcement: AdminAnnouncement }>('PUT', `/announcements/${id}`, input);
 export const deleteAnnouncement = (id: string) => send<void>('DELETE', `/announcements/${id}`);
 
+export const createSession = (input: SessionInput) => send<void>('POST', '/live-sessions', input);
+export const saveSession = (id: string, input: SessionInput) =>
+  send<void>('PUT', `/live-sessions/${id}`, input);
+export const cancelSession = (id: string) => send<void>('PUT', `/live-sessions/${id}/cancel`);
+
 export const setMessageHandled = (id: string, handled: boolean) =>
   send<void>('PUT', `/messages/${id}`, { handled });
 export const deleteMessage = (id: string) => send<void>('DELETE', `/messages/${id}`);
@@ -454,6 +474,9 @@ export const fieldLabels: Record<string, string> = {
   active: 'On or off',
   audience: 'Who gets it',
   audienceId: 'Course or bundle',
+  courseId: 'Course',
+  durationMin: 'Length',
+  joinUrl: 'Meeting link',
   sendEmail: 'Email',
   publishAt: 'Time',
   supportEmail: 'Support email',

@@ -11,6 +11,7 @@ import {
   Award,
   Bell,
   Mail,
+  Radio,
   ShieldAlert,
   Settings,
 } from 'lucide-react';
@@ -22,6 +23,7 @@ export const ADMIN_NAV_ITEMS: NavItem[] = [
   { href: '/admin/bundles', label: 'Bundles', icon: <Layers className="h-5 w-5" /> },
   { href: '/admin/pricing', label: 'Coupons', icon: <Tag className="h-5 w-5" /> },
   { href: '/admin/library', label: 'Content Library', icon: <FolderOpen className="h-5 w-5" /> },
+  { href: '/admin/live-sessions', label: 'Live Sessions', icon: <Radio className="h-5 w-5" /> },
   { href: '/admin/students', label: 'Students', icon: <Users className="h-5 w-5" /> },
   { href: '/admin/enrollments', label: 'Enrollments', icon: <GraduationCap className="h-5 w-5" /> },
   { href: '/admin/payments', label: 'Payments', icon: <CreditCard className="h-5 w-5" /> },

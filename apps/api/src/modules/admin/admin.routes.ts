@@ -5,6 +5,7 @@ import { adminBundlesRouter } from './bundles.routes.js';
 import { adminCouponsRouter } from './coupons.routes.js';
 import { adminCoursesRouter } from './courses.routes.js';
 import { adminEnrollmentsRouter } from './enrollments.routes.js';
+import { adminLiveSessionsRouter } from './live-sessions.routes.js';
 import { adminMessagesRouter } from './messages.routes.js';
 import { adminPriceChangesRouter } from './price-changes.routes.js';
 import { adminRecordsRouter } from './records.routes.js';
@@ -26,6 +27,7 @@ adminRouter.use(
   adminRecordsRouter,
   adminReportsRouter,
   adminAnnouncementsRouter,
+  adminLiveSessionsRouter,
   adminMessagesRouter,
   adminSettingsRouter,
 );

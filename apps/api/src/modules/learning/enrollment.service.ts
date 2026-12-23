@@ -204,7 +204,7 @@ export async function getUpcomingSessions(userId: string) {
   const sessions = await prisma.liveSession.findMany({
     where: {
       courseId: { in: enrollments.filter(hasAccess).map((e) => e.courseId) },
-      status: { not: 'cancelled' },
+      cancelledAt: null,
       startsAt: { gt: new Date(now - DAY_MS) },
     },
     orderBy: { startsAt: 'asc' },

@@ -28,6 +28,7 @@ export interface SessionUser {
   emailVerifiedAt: string | null;
   mustChangePassword: boolean;
   announcementEmails: boolean;
+  sessionEmails: boolean;
   deletionRequestedAt: string | null;
   twoFactorEnabled: boolean;
   /** True for an administrator who must set it up before doing anything else. */
@@ -85,10 +86,11 @@ export const updateProfile = (input: { fullName: string; phone: string }) =>
     body: JSON.stringify(input),
   }).then((res) => res.user);
 
-export const saveAnnouncementEmails = (announcementEmails: boolean) =>
-  apiClient<{ user: Pick<SessionUser, 'announcementEmails'> }>('/me/preferences', {
+export type EmailPreferences = Pick<SessionUser, 'announcementEmails' | 'sessionEmails'>;
+export const savePreferences = (change: Partial<EmailPreferences>) =>
+  apiClient<{ user: EmailPreferences }>('/me/preferences', {
     method: 'PUT',
-    body: JSON.stringify({ announcementEmails }),
+    body: JSON.stringify(change),
   }).then((res) => res.user);
 
 export const requestDeletion = (password: string) =>

@@ -91,6 +91,8 @@ model User {
   mustChangePassword  Boolean    @default(false)
   /// Whether announcements also come by email
   announcementEmails  Boolean    @default(true)
+  /// Whether live session reminders also come by email
+  sessionEmails       Boolean    @default(true)
   /// When the learner asked for their account to be deleted
   deletionRequestedAt DateTime?  @db.Timestamptz
   /// Encrypted key of the authenticator app. Not in use until `totpEnabledAt` is set.
@@ -575,17 +577,21 @@ model Certificate {
 }
 
 model LiveSession {
-  id          String   @id @default(uuid()) @db.Uuid
-  courseId    String   @db.Uuid
-  title       String
-  startsAt    DateTime @db.Timestamptz
-  durationMin Int      @default(60)
-  joinUrl     String
-  hostId      String?  @db.Uuid
-  status      String   @default("upcoming")
-  createdAt   DateTime @default(now()) @db.Timestamptz
+  id             String    @id @default(uuid()) @db.Uuid
+  courseId       String    @db.Uuid
+  title          String
+  startsAt       DateTime  @db.Timestamptz
+  durationMin    Int       @default(60)
+  joinUrl        String
+  cancelledAt    DateTime? @db.Timestamptz
+  /// When learners were reminded a day and an hour before
+  dayReminderAt  DateTime? @db.Timestamptz
+  hourReminderAt DateTime? @db.Timestamptz
+  createdAt      DateTime  @default(now()) @db.Timestamptz
 
   course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@index([startsAt])
 }
 
 model Announcement {
@@ -616,6 +622,8 @@ model Notification {
   link      String?
   linkLabel String?
 
+  /// `account`, `announcement` or `session`. Decides whether its email can be turned off.
+  kind           String    @default("account")
   announcementId String?   @db.Uuid
   /// When to send the email next. Empty when there is none to send.
   emailDueAt     DateTime? @db.Timestamptz

@@ -7,6 +7,7 @@ import { createApp } from '../app.js';
 import { prisma } from '../db/prisma.js';
 import { authLimiter, contactLimiter, defaultApiLimiter } from '../middleware/rateLimit.js';
 import { applyPriceChanges } from '../modules/admin/price-changes.routes.js';
+import { sendSessionReminders } from '../modules/learning/session-reminders.js';
 import { publishDue } from '../modules/notifications/announcement.service.js';
 import { generateOpaqueToken, hashPassword, hashToken, signAccessToken } from '../lib/crypto.js';
 
@@ -1339,6 +1340,10 @@ describe('Admin students and enrollments', () => {
       ['post', '/announcements'],
       ['put', `/announcements/${course.id}`],
       ['delete', `/announcements/${course.id}`],
+      ['get', '/live-sessions'],
+      ['post', '/live-sessions'],
+      ['put', `/live-sessions/${course.id}`],
+      ['put', `/live-sessions/${course.id}/cancel`],
       ['get', '/messages'],
       ['put', `/messages/${course.id}`],
       ['delete', `/messages/${course.id}`],
@@ -2086,6 +2091,98 @@ describe('Announcements', () => {
       .put('/api/v1/me/notifications/read')
       .set('Cookie', cookiesFor(other));
     expect(noCsrf.status).toBe(403);
+  });
+});
+
+describe('Live sessions', () => {
+  const inHours = (hours: number) => new Date(Date.now() + hours * 3_600_000).toISOString();
+  async function setUp() {
+    const admin = await signInAdmin();
+    const [learner, stranger, course] = [await createUser(), await createUser(), await createCourse()];
+    await prisma.enrollment.create({ data: { userId: learner.id, courseId: course.id } });
+    const input = (over: Body = {}): Body => ({
+      courseId: course.id,
+      title: 'Q&A',
+      startsAt: inHours(48),
+      durationMin: 60,
+      joinUrl: 'https://meet.example.test/abc',
+      ...over,
+    });
+    return { admin, learner, stranger, course, input };
+  }
+  const told = async (user: { id: string }) =>
+    (
+      await prisma.notification.findMany({
+        where: { userId: user.id },
+        orderBy: [{ createdAt: 'asc' }],
+      })
+    ).map((n) => n.title);
+
+  it('reminds only enrolled learners, once a day and once an hour before', async () => {
+    const { admin, learner, stranger, input } = await setUp();
+    const created = await admin.post('/live-sessions', input());
+    expect(created.status).toBe(201);
+    await sendSessionReminders();
+    expect(await told(learner)).toEqual([]);
+
+    const moveTo = (hours: number) =>
+      prisma.liveSession.updateMany({ data: { startsAt: new Date(inHours(hours)) } });
+    await moveTo(23);
+    await Promise.all([sendSessionReminders(), sendSessionReminders()]);
+    expect(await told(learner)).toEqual(['Live session: Q&A']);
+    await moveTo(0.9);
+    await sendSessionReminders();
+    await sendSessionReminders();
+    expect(await told(learner)).toEqual(['Live session: Q&A', 'Starting soon: Q&A']);
+    expect(await told(stranger)).toEqual([]);
+  });
+
+  it('sends one reminder for a session planned at short notice, and none for old ones', async () => {
+    const { admin, learner, input } = await setUp();
+    await admin.post('/live-sessions', input({ startsAt: inHours(0.5) }));
+    await sendSessionReminders();
+    expect(await told(learner)).toEqual(['Starting soon: Q&A']);
+    await prisma.liveSession.updateMany({
+      data: { startsAt: new Date(0), dayReminderAt: null, hourReminderAt: null },
+    });
+    await sendSessionReminders();
+    expect(await told(learner)).toHaveLength(1);
+  });
+
+  it('tells learners when the time changes or it is cancelled', async () => {
+    const { admin, learner, input } = await setUp();
+    await admin.post('/live-sessions', input());
+    const { id } = await prisma.liveSession.findFirstOrThrow();
+    const startsAt = (await prisma.liveSession.findFirstOrThrow()).startsAt.toISOString();
+    const change = (over: Body) => admin.put(`/live-sessions/${id}`, input({ startsAt, ...over }));
+    expect((await change({ title: 'Renamed' })).status).toBe(204);
+    expect((await change({ startsAt: inHours(72) })).status).toBe(204);
+    expect((await admin.put(`/live-sessions/${id}/cancel`)).status).toBe(204);
+    expect((await admin.put(`/live-sessions/${id}/cancel`)).status).toBe(409);
+    expect((await admin.put(`/live-sessions/${id}`, input())).status).toBe(409);
+    // A new title alone is not worth a message.
+    expect(await told(learner)).toEqual(['New time: Q&A', 'Cancelled: Q&A']);
+    const mine = await request(app).get('/api/v1/me/live-sessions').set('Cookie', cookiesFor(learner));
+    expect(mine.body.sessions).toEqual([]);
+    expect((await admin.get('/live-sessions?status=cancelled')).body.sessions).toMatchObject([
+      { status: 'cancelled', learnerCount: 1 },
+    ]);
+  });
+
+  it('accepts only secure links and future times', async () => {
+    const { admin, input } = await setUp();
+    for (const over of [
+      { joinUrl: 'http://meet.example.test' },
+      { joinUrl: 'javascript:alert(1)' },
+      { startsAt: inHours(-1) },
+      { durationMin: 0 },
+      { title: '' },
+      { hostId: crypto.randomUUID() },
+    ]) {
+      expect((await admin.post('/live-sessions', input(over))).status, JSON.stringify(over)).toBe(400);
+    }
+    const unknown = input({ courseId: crypto.randomUUID() });
+    expect((await admin.post('/live-sessions', unknown)).status).toBe(404);
   });
 });
 

@@ -32,14 +32,15 @@ meRouter.put('/profile', requireAuth, requireCsrf, async (req, res, next) => {
 
 meRouter.put('/preferences', requireAuth, requireCsrf, async (req, res, next) => {
   try {
-    const { announcementEmails } = z
-      .object({ announcementEmails: z.boolean() })
+    const data = z
+      .object({ announcementEmails: z.boolean(), sessionEmails: z.boolean() })
+      .partial()
       .strict()
       .parse(req.body);
     const user = await prisma.user.update({
       where: { id: req.auth!.sub },
-      data: { announcementEmails },
-      select: { announcementEmails: true },
+      data,
+      select: { announcementEmails: true, sessionEmails: true },
     });
     res.status(200).json({ user });
   } catch (err) {
