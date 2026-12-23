@@ -224,7 +224,7 @@ Finish the items under [Current status](#current-status) first.
 - **Planned prices, scheduled announcements, session reminders and their emails** are handled by the API itself, so it must run all the time. On a host that puts idle services to sleep, they wait until it wakes up. A failed email is tried five times within two hours.
 - **Backups:** practise restoring one before launch and a few times a year.
 - **Payments needing attention:** a payment that does not match its order is not applied automatically. The admin dashboard shows a warning, and **Payments**, **Messages from Razorpay** says why. The API log also has `Razorpay webhook needs manual review`.
-- **Updates:** run `npm audit` monthly, update, then run the tests.
+- **Updates:** run `npm audit` monthly, update, then run the tests. Four warnings under `prisma` were still open in December 2026. They are in its command-line tool, not in the running platform, and go away with a newer Prisma. Do not use `npm audit fix --force`: it can install versions that do not work together.
 - **A leaked secret:** replace it at once and restart the API. Changing `JWT_ACCESS_SECRET` or `REFRESH_TOKEN_PEPPER` signs everyone out, and changing `REFRESH_TOKEN_PEPPER` also cancels unused email links and stops two-step login from working, so reset it for every administrator with `npm run admin:reset-2fa`.
 - **When someone leaves:** remove them from every account above and replace the secrets they could see.
 
