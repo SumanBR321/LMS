@@ -49,12 +49,14 @@ export default function CertificatesPage() {
                 </h3>
                 <dl className="mt-3 space-y-1 text-xs text-[var(--text-secondary)]">
                   <div>
-                    <span className="text-[var(--text-muted)]">Issued: </span>
-                    <span>{formatDate(cert.issuedAt)}</span>
+                    <dt className="inline">Issued: </dt>
+                    <dd className="inline">{formatDate(cert.issuedAt)}</dd>
                   </div>
                   <div>
-                    <span className="text-[var(--text-muted)]">Certificate no.: </span>
-                    <span className="font-mono text-[var(--text-heading)]">{cert.certificateNo}</span>
+                    <dt className="inline">Certificate no.: </dt>
+                    <dd className="inline font-mono text-[var(--text-heading)]">
+                      {cert.certificateNo}
+                    </dd>
                   </div>
                 </dl>
                 <div className="mt-5 flex flex-wrap gap-3 border-t border-[var(--border-subtle)] pt-4">

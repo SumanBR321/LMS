@@ -51,7 +51,7 @@ export function PublicLayout({ children }: { children: React.ReactNode }) {
       <header className="sticky top-0 z-10 h-[72px] border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]">
         <div className="mx-auto flex h-full max-w-[1200px] items-center justify-between px-4 md:px-6">
           <Link href="/" className="text-lg font-semibold tracking-tight text-[var(--text-heading)]">
-            JASKRON <span className="text-[var(--orange-600)]">Learn</span>
+            JASKRON <span className="text-[var(--orange-700)]">Learn</span>
           </Link>
 
           <Suspense

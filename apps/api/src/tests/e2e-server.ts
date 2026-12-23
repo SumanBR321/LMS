@@ -40,12 +40,17 @@ const createUser = (name: string, over = {}) =>
   });
 await createUser('admin', { role: 'admin' });
 await createUser('guard', { role: 'admin' });
+// Opens every page in a row, which would use up the request limit of the accounts above.
+await createUser('auditor', { role: 'admin' });
+const reader = await createUser('reader');
 const learner = await createUser('learner');
 
 const course = await prisma.course.findFirstOrThrow({
   where: { slug: 'cybersecurity-ethical-hacking' },
 });
-await prisma.enrollment.create({ data: { userId: learner.id, courseId: course.id } });
+await prisma.enrollment.createMany({
+  data: [learner, reader].map((user) => ({ userId: user.id, courseId: course.id })),
+});
 await prisma.order.create({
   data: {
     userId: learner.id,

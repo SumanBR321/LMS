@@ -62,7 +62,7 @@ export function enrollmentColumns(
       cell: (e) => (
         <Link
           href={`/admin/enrollments/${e.id}`}
-          aria-label={`Progress of ${e.learner.fullName} in ${e.course.title}`}
+          aria-label={`${e.progressPct}%, progress of ${e.learner.fullName} in ${e.course.title}`}
           className="font-medium text-[var(--text-link)] hover:underline"
         >
           {e.progressPct}%

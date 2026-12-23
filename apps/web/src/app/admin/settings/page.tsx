@@ -22,35 +22,35 @@ const RAZORPAY: Record<AdminSettings['connections']['razorpay'], [BadgeVariant, 
 function Connections({ connections }: { connections: AdminSettings['connections'] }) {
   const [variant, mode] = RAZORPAY[connections.razorpay];
   return (
-    <dl className="mt-5 divide-y divide-[var(--border-subtle)] text-sm">
-      <div className="flex items-start justify-between gap-4 pb-4">
+    <ul className="mt-5 divide-y divide-[var(--border-subtle)] text-sm">
+      <li className="flex items-start justify-between gap-4 pb-4">
         <div className="min-w-0">
-          <dt className="font-medium text-[var(--text-heading)]">Razorpay</dt>
-          <dd className="mt-1 text-xs text-[var(--text-secondary)]">
+          <p className="font-medium text-[var(--text-heading)]">Razorpay</p>
+          <div className="mt-1 text-xs text-[var(--text-secondary)]">
             Webhook address to enter in the Razorpay dashboard:
             <span className="mt-1 block font-mono break-all text-[var(--text-heading)]">
               {connections.webhookUrl}
             </span>
-          </dd>
+          </div>
         </div>
         <Badge variant={variant} className="shrink-0">
           {mode}
         </Badge>
-      </div>
-      <div className="flex items-start justify-between gap-4 pt-4">
+      </li>
+      <li className="flex items-start justify-between gap-4 pt-4">
         <div className="min-w-0">
-          <dt className="font-medium text-[var(--text-heading)]">Email</dt>
-          <dd className="mt-1 text-xs break-words text-[var(--text-secondary)]">
+          <p className="font-medium text-[var(--text-heading)]">Email</p>
+          <div className="mt-1 text-xs break-words text-[var(--text-secondary)]">
             {connections.email
               ? `Sent from ${connections.emailFrom}`
               : 'Students cannot verify their address or reset a password until this is set up.'}
-          </dd>
+          </div>
         </div>
         <Badge variant={connections.email ? 'success' : 'neutral'} className="shrink-0">
           {connections.email ? 'Set up' : 'Not set up'}
         </Badge>
-      </div>
-    </dl>
+      </li>
+    </ul>
   );
 }
 

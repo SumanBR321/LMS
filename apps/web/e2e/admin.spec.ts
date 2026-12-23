@@ -41,7 +41,7 @@ test('an administrator plans a price and moves a lesson', async ({ page }) => {
 
 test('an administrator sees how far a student is', async ({ page }) => {
   await logIn(page, 'admin', '/admin/enrollments');
-  await page.getByRole('link', { name: /^Progress of Learner Tester/ }).first().click();
+  await page.getByRole('link', { name: /progress of Learner Tester/ }).first().click();
   await expect(page.getByText(/required lessons/)).toBeVisible();
   await expect(page.getByText(/Not started/).first()).toBeVisible();
   await shot(page, 'student-progress');

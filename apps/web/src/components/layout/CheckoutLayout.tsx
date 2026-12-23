@@ -8,7 +8,7 @@ export function CheckoutLayout({ children }: { children: React.ReactNode }) {
       <header className="border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]">
         <div className="mx-auto flex h-16 max-w-[1200px] items-center justify-between px-4 md:px-6">
           <Link href="/" className="text-lg font-semibold tracking-tight text-[var(--text-heading)]">
-            JASKRON <span className="text-[var(--orange-600)]">Learn</span>
+            JASKRON <span className="text-[var(--orange-700)]">Learn</span>
           </Link>
 
           <span className="inline-flex items-center gap-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-3 py-1 text-xs font-medium text-[var(--text-secondary)]">

@@ -176,7 +176,7 @@ export function CoursePlayer({ slug, children }: { slug: string; children: React
                                   {lesson.completed && <span className="sr-only"> (completed)</span>}
                                 </span>
                                 {details.length > 0 && (
-                                  <span className="mt-0.5 block text-xs tabular-nums text-[var(--text-muted)]">
+                                  <span className="mt-0.5 block text-xs tabular-nums text-[var(--text-secondary)]">
                                     {details.join(' · ')}
                                   </span>
                                 )}

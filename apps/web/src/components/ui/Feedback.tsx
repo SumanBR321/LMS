@@ -57,53 +57,69 @@ export function ErrorState({
   );
 }
 
-export function Modal({
-  open,
-  title,
-  onClose,
-  children,
-  footer,
-}: {
+interface ModalProps {
   open: boolean;
   title: string;
   onClose: () => void;
   children: React.ReactNode;
   footer?: React.ReactNode;
-}) {
-  React.useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
+}
 
-  if (!open) return null;
+export function Modal({ open, ...props }: ModalProps) {
+  return open ? <OpenModal {...props} /> : null;
+}
+
+/**
+ * The browser's own dialog: it keeps the keyboard inside, hides the page behind it from screen
+ * readers, and puts the focus back where it was.
+ */
+function OpenModal({ title, onClose, children, footer }: Omit<ModalProps, 'open'>) {
+  const dialog = React.useRef<HTMLDialogElement>(null);
+  const titleId = React.useId();
+
+  React.useLayoutEffect(() => {
+    const element = dialog.current;
+    element?.showModal();
+    // Otherwise the close button would be chosen first.
+    element?.focus();
+    return () => element?.close();
+  }, []);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label={title}>
-      <div className="fixed inset-0 bg-[var(--overlay)]" onClick={onClose} />
-      <div className="relative z-10 w-full max-w-[560px] rounded-[var(--radius-xl)] bg-[var(--bg-surface)] shadow-[var(--shadow-lg)]">
-        <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-6 py-4">
-          <h3 className="text-lg font-semibold text-[var(--text-heading)]">{title}</h3>
-          <button
-            type="button"
-            aria-label="Close modal"
-            onClick={onClose}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-[var(--radius-md)] text-[var(--text-secondary)] hover:bg-[var(--slate-100)]"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-        <div className="max-h-[70vh] overflow-y-auto px-6 py-5">{children}</div>
-        {footer && (
-          <div className="flex items-center justify-end gap-3 border-t border-[var(--border-subtle)] px-6 py-4">
-            {footer}
-          </div>
-        )}
+    <dialog
+      ref={dialog}
+      tabIndex={-1}
+      aria-labelledby={titleId}
+      // The page decides whether it closes, for example not while something is being saved.
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
+      onClick={(e) => {
+        if (e.target === dialog.current) onClose();
+      }}
+      className="m-auto w-full max-w-[min(560px,calc(100vw-2rem))] rounded-[var(--radius-xl)] bg-[var(--bg-surface)] p-0 text-left shadow-[var(--shadow-lg)] backdrop:bg-[var(--overlay)] focus:outline-none"
+    >
+      <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-6 py-4">
+        <h3 id={titleId} className="text-lg font-semibold text-[var(--text-heading)]">
+          {title}
+        </h3>
+        <button
+          type="button"
+          aria-label="Close"
+          onClick={onClose}
+          className="inline-flex h-8 w-8 items-center justify-center rounded-[var(--radius-md)] text-[var(--text-secondary)] hover:bg-[var(--slate-100)]"
+        >
+          <X className="h-4 w-4" aria-hidden="true" />
+        </button>
       </div>
-    </div>
+      <div className="max-h-[65vh] overflow-y-auto px-6 py-5">{children}</div>
+      {footer && (
+        <div className="flex items-center justify-end gap-3 border-t border-[var(--border-subtle)] px-6 py-4">
+          {footer}
+        </div>
+      )}
+    </dialog>
   );
 }
 
