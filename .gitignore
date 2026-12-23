@@ -19,6 +19,10 @@ dist/
 build/
 out/
 
+# Browser test results
+test-results/
+playwright-report/
+
 # Logs & OS
 *.log
 npm-debug.log*

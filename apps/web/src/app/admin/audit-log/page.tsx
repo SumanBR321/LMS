@@ -76,6 +76,7 @@ export default function AdminAuditLogPage() {
                 ['bundles', 'Bundles'],
                 ['coupons', 'Coupons'],
                 ['announcements', 'Announcements'],
+                ['messages', 'Messages'],
                 ['settings', 'Settings'],
               ],
             },

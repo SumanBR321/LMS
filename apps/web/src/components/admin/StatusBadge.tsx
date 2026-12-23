@@ -37,6 +37,10 @@ const styles = {
     scheduled: ['info', 'Scheduled'],
     sent: ['success', 'Sent'],
   },
+  message: {
+    new: ['warning', 'New'],
+    handled: ['success', 'Handled'],
+  },
   event: {
     received: ['warning', 'Waiting'],
     processed: ['success', 'Applied'],

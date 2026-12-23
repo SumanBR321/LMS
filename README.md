@@ -27,7 +27,7 @@ The platform is still being built and is **not ready for real customers**.
 | Admin: courses, categories, modules and lessons | Working from website to database. Text lessons only: videos and files cannot be uploaded yet |
 | Admin: dashboard, bundles, coupons, students, enrollments, payments, reports, announcements, settings, audit log | Working from website to database. Refunds are made in Razorpay, not here |
 | Assignments, assessments, resources, and the admin pages for content library and certificates | Only open to the right signed-in user, but their content is still sample data |
-| Contact page | Shows the details entered under **Settings**. The message form is a demo: messages are **not sent or stored** |
+| Contact page, certificate check | Working. Messages appear under **Messages** and are emailed to the support address. Certificates cannot be issued yet |
 | Deleting a learner's account | Learners can ask, and administrators see the request. Erasing the personal details is not built |
 | Checkout page | Shows the real item and price and checks coupons, but the payment itself is a demo |
 | Payment confirmation from Razorpay (webhook) | Built and tested |
@@ -116,6 +116,7 @@ Unpublishing or archiving a course also closes it for learners who have already 
 - **Coupons:** create one under **Coupons**, as a percentage or an amount off. You can limit the dates, the number of uses, and which courses or bundles it works for. A code cannot be renamed, and once it is part of an order it can only be turned off. An unpaid order holds its use of the coupon for 30 minutes.
 - **Reports:** choose a period under **Reports** to see revenue over time, sales per course and bundle, and how many students finished. **Export CSV** saves the table for Excel or Google Sheets. Days follow Indian time.
 - **Announcements:** write one under **Announcements** for all students, the students of one course, or the buyers of one bundle. Send it now or choose a time. Students see it under **Notifications**, and by email if you tick that box and they have not turned these emails off. Deleting one removes it for everyone, but emails cannot be called back.
+- **Contact messages:** open **Messages**. Each one is also emailed to the support email under **Settings**, and replying to that email answers the visitor. Mark it as handled when done.
 - **Contact details:** fill in **Settings** before launch. The contact page and receipts use them, and empty ones are hidden. The same page shows whether Razorpay and email are set up, and lets you change your own password.
 - **Order numbers:** students see numbers such as `JL-000123`. Search for one under **Payments**.
 - **Give or remove access:** use **Enrollments**, or open the student. A last day of access is optional. Every change asks for a reason, which only administrators see.
@@ -131,6 +132,7 @@ Unpublishing or archiving a course also closes it for learners who have already 
 |---|---|
 | `npm run dev:api` / `npm run dev:web` | Start the API or website and reload on changes |
 | `npm test` | Run the API tests. They empty the `TEST_DATABASE_URL` database, never the main one |
+| `npm run test:e2e` | Click through the built website in Chrome (run `npm run build:web` first, and stop anything on ports 3000 and 4000). Uses a database of its own |
 | `npm run typecheck` | Check types in every package |
 | `npm run lint:web` | Check website code style |
 | `npm run db:migrate -- --name what_changed` | After editing `schema.prisma`, create a migration. Commit the new folder |

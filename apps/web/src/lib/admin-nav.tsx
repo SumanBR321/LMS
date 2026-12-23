@@ -10,6 +10,7 @@ import {
   BarChart3,
   Award,
   Bell,
+  Mail,
   ShieldAlert,
   Settings,
 } from 'lucide-react';
@@ -27,6 +28,7 @@ export const ADMIN_NAV_ITEMS: NavItem[] = [
   { href: '/admin/reports', label: 'Reports', icon: <BarChart3 className="h-5 w-5" /> },
   { href: '/admin/certificates', label: 'Certificates', icon: <Award className="h-5 w-5" /> },
   { href: '/admin/notifications', label: 'Announcements', icon: <Bell className="h-5 w-5" /> },
+  { href: '/admin/messages', label: 'Messages', icon: <Mail className="h-5 w-5" /> },
   { href: '/admin/audit-log', label: 'Audit Log', icon: <ShieldAlert className="h-5 w-5" /> },
   { href: '/admin/settings', label: 'Settings', icon: <Settings className="h-5 w-5" /> },
 ];

@@ -45,6 +45,7 @@ adminRecordsRouter.get('/dashboard', async (req, res, next) => {
       recentOrders,
       paymentsToReview,
       deletionRequests,
+      newMessages,
     ] = await Promise.all([
       prisma.user.count({ where: { role: 'learner' } }),
       prisma.user.count({ where: { role: 'learner', createdAt: inPeriod } }),
@@ -73,6 +74,7 @@ adminRecordsRouter.get('/dashboard', async (req, res, next) => {
       prisma.user.count({
         where: { deletionRequestedAt: { not: null }, status: { not: 'suspended' } },
       }),
+      prisma.contactMessage.count({ where: { handledAt: null } }),
     ]);
 
     const top = perCourse.slice(0, 4);
@@ -91,6 +93,7 @@ adminRecordsRouter.get('/dashboard', async (req, res, next) => {
       recentOrders: toOrderRows(recentOrders),
       paymentsToReview,
       deletionRequests,
+      newMessages,
     });
   } catch (err) {
     next(err);
@@ -182,6 +185,7 @@ const AREAS = {
   bundles: ['bundle'],
   coupons: ['coupon'],
   announcements: ['announcement'],
+  messages: ['message'],
   settings: ['settings'],
 };
 const areaNames = Object.keys(AREAS) as [keyof typeof AREAS, ...(keyof typeof AREAS)[]];

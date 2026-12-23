@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { AlertCircle, BookOpen, IndianRupee, Layers, Users, UserX } from 'lucide-react';
+import { AlertCircle, BookOpen, IndianRupee, Layers, Users } from 'lucide-react';
 import { formatInrFromPaise } from '@jaskron/shared';
 import { DataTable } from '@/components/admin/ListView';
 import { orderColumns } from '@/components/admin/OrderTable';
@@ -18,40 +18,55 @@ import { useApi } from '@/lib/use-api';
 
 const orders = orderColumns({ withLearner: true, withIds: false });
 
+/** Something an administrator should look at, with a link to it. */
+function Attention({
+  href,
+  urgent = false,
+  children,
+}: {
+  href: string;
+  urgent?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <div
+      role={urgent ? 'alert' : 'status'}
+      className={[
+        'flex flex-wrap items-center gap-2.5 rounded-[var(--radius-md)] border px-4 py-3 text-sm',
+        urgent
+          ? 'border-[#FECACA] bg-[#FFF1F2] text-[#7F1D1D]'
+          : 'border-[#FDE68A] bg-[#FEF9C3] text-[#854D0E]',
+      ].join(' ')}
+    >
+      <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+      <span>{children}</span>
+      <Link href={href} className="font-semibold underline">
+        Review
+      </Link>
+    </div>
+  );
+}
+
 function Overview({ data }: { data: AdminDashboard }) {
   const { totals, period } = data;
   const recently = `in the last ${data.days} days`;
   return (
     <>
       {data.paymentsToReview > 0 && (
-        <div
-          role="alert"
-          className="flex flex-wrap items-center gap-2.5 rounded-[var(--radius-md)] border border-[#FECACA] bg-[#FFF1F2] px-4 py-3 text-sm text-[#7F1D1D]"
-        >
-          <AlertCircle className="h-4 w-4 shrink-0 text-[#DC2626]" aria-hidden="true" />
-          <span>
-            {plural(data.paymentsToReview, 'payment message')} {recently} could not be applied and
-            {data.paymentsToReview === 1 ? ' needs' : ' need'} a look.
-          </span>
-          <Link href="/admin/payments/events" className="font-semibold underline">
-            Review
-          </Link>
-        </div>
+        <Attention href="/admin/payments/events" urgent>
+          {plural(data.paymentsToReview, 'payment message')} {recently} could not be applied and
+          {data.paymentsToReview === 1 ? ' needs' : ' need'} a look.
+        </Attention>
       )}
-
       {data.deletionRequests > 0 && (
-        <div
-          role="status"
-          className="flex flex-wrap items-center gap-2.5 rounded-[var(--radius-md)] border border-[#FDE68A] bg-[#FEF9C3] px-4 py-3 text-sm text-[#854D0E]"
-        >
-          <UserX className="h-4 w-4 shrink-0" aria-hidden="true" />
-          <span>
-            {plural(data.deletionRequests, 'student')} asked for their account to be deleted.
-          </span>
-          <Link href="/admin/students?status=leaving" className="font-semibold underline">
-            Review
-          </Link>
-        </div>
+        <Attention href="/admin/students?status=leaving">
+          {plural(data.deletionRequests, 'student')} asked for their account to be deleted.
+        </Attention>
+      )}
+      {data.newMessages > 0 && (
+        <Attention href="/admin/messages">
+          {plural(data.newMessages, 'contact message')} waiting for an answer.
+        </Attention>
       )}
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">

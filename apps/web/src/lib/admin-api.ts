@@ -1,6 +1,7 @@
 import type { CourseStatus, EnrollmentStatus } from '@jaskron/shared';
 import { ApiError, apiClient } from '@/lib/api-client';
 import { authErrorMessage } from '@/lib/auth-api';
+import type { CONTACT_TOPICS } from '@/lib/contact-api';
 import type { CatalogLesson, ContactDetails } from '@/lib/catalog';
 
 export interface AdminCourseRow {
@@ -234,6 +235,17 @@ export interface AudienceSize {
   emailReady: boolean;
 }
 
+export interface ContactMessage {
+  id: string;
+  name: string;
+  email: string;
+  phone: string | null;
+  topic: keyof typeof CONTACT_TOPICS;
+  message: string;
+  handledAt: string | null;
+  createdAt: string;
+}
+
 export interface AdminSettings {
   contact: ContactDetails;
   connections: {
@@ -282,6 +294,7 @@ export interface AdminDashboard {
   recentOrders: AdminOrder[];
   paymentsToReview: number;
   deletionRequests: number;
+  newMessages: number;
 }
 
 const send = <T>(method: 'POST' | 'PUT' | 'DELETE', path: string, body?: object) =>
@@ -353,6 +366,10 @@ export const createAnnouncement = (input: AnnouncementInput) =>
 export const saveAnnouncement = (id: string, input: AnnouncementInput) =>
   send<{ announcement: AdminAnnouncement }>('PUT', `/announcements/${id}`, input);
 export const deleteAnnouncement = (id: string) => send<void>('DELETE', `/announcements/${id}`);
+
+export const setMessageHandled = (id: string, handled: boolean) =>
+  send<void>('PUT', `/messages/${id}`, { handled });
+export const deleteMessage = (id: string) => send<void>('DELETE', `/messages/${id}`);
 
 export const saveContact = (contact: ContactDetails) =>
   send<{ contact: ContactDetails }>('PUT', '/settings', contact).then((res) => res.contact);

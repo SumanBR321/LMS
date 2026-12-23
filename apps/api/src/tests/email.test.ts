@@ -67,7 +67,7 @@ const post = (path: string, body: object) =>
 beforeEach(async () => {
   testNumber += 1;
   inbox.length = 0;
-  await prisma.$executeRaw`TRUNCATE "User", "Announcement" CASCADE`;
+  await prisma.$executeRaw`TRUNCATE "User", "Announcement", "SiteSetting", "ContactMessage" CASCADE`;
 });
 afterAll(async () => {
   await prisma.$disconnect();
@@ -182,6 +182,43 @@ describe('Account emails', () => {
     await post('/register', { ...details, password: PASSWORD });
     const token = await nextToken('/verify-email');
     expect((await prisma.emailToken.findFirstOrThrow()).tokenHash).not.toBe(token);
+  });
+});
+
+describe('Contact form emails', () => {
+  const send = () =>
+    request(app)
+      .post('/api/v1/contact')
+      .set('X-Forwarded-For', `10.0.0.${testNumber}`)
+      .send({
+        name: 'Priya "Bcc: all@example.test" Shah',
+        email: 'priya@example.test',
+        phone: '',
+        topic: 'payments',
+        message: 'Where is my receipt?',
+        website: '',
+      });
+
+  it('go to the support address, and replies go to the visitor', async () => {
+    const value = {
+      supportEmail: 'help@example.test',
+      supportPhone: null,
+      supportHours: null,
+      address: null,
+    };
+    await prisma.siteSetting.create({ data: { key: 'contact', value } });
+    expect((await send()).status).toBe(201);
+    await vi.waitFor(() => expect(inbox).toHaveLength(1), { timeout: 5000 });
+    expect(inbox[0]!.to).toBe('help@example.test');
+    expect(inbox[0]!.body).toMatch(/Reply-To: .*<priya@example\.test>/);
+    expect(inbox[0]!.body).toContain('Where is my receipt?');
+  });
+
+  it('are kept even when there is no support address yet', async () => {
+    expect((await send()).status).toBe(201);
+    await settle();
+    expect(inbox).toHaveLength(0);
+    expect(await prisma.contactMessage.count()).toBe(1);
   });
 });
 

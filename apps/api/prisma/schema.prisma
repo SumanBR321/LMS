@@ -589,13 +589,18 @@ model Notification {
 }
 
 model ContactMessage {
-  id        String   @id @default(uuid()) @db.Uuid
+  id        String    @id @default(uuid()) @db.Uuid
   name      String
   email     String
   phone     String?
+  /// `courses`, `payments`, `certificates` or `technical`
+  topic     String
   message   String
-  ip        String?
-  createdAt DateTime @default(now()) @db.Timestamptz
+  /// When an administrator dealt with it
+  handledAt DateTime? @db.Timestamptz
+  createdAt DateTime  @default(now()) @db.Timestamptz
+
+  @@index([createdAt])
 }
 
 model AuditLog {

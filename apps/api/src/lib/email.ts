@@ -19,6 +19,8 @@ export interface EmailContent {
   paragraphs: string[];
   action: { label: string; url: string };
   footer: string;
+  /** Who gets the answer when someone replies. */
+  replyTo?: { name: string; address: string };
 }
 
 /** Whether a mail server is set up. */
@@ -37,6 +39,7 @@ export async function sendEmail(to: string, content: EmailContent): Promise<bool
     await transport.sendMail({
       from: env.EMAIL_FROM,
       to,
+      replyTo: content.replyTo,
       subject: content.subject,
       text: renderText(content),
       html: renderHtml(content),

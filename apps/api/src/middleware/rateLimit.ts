@@ -48,6 +48,20 @@ export const checkoutLimiter = rateLimit({
   },
 });
 
+/** The public contact form: enough for a person, too few for a spammer. */
+export const contactLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: 5,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  message: {
+    error: {
+      code: 'RATE_LIMITED',
+      message: 'You have sent several messages already. Please try again in an hour.',
+    },
+  },
+});
+
 export const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 20,

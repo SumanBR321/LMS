@@ -5,7 +5,7 @@ import type { Prisma, UserRole } from '@prisma/client';
 import { toCsv } from '@jaskron/shared';
 import { createApp } from '../app.js';
 import { prisma } from '../db/prisma.js';
-import { defaultApiLimiter } from '../middleware/rateLimit.js';
+import { contactLimiter, defaultApiLimiter } from '../middleware/rateLimit.js';
 import { publishDue } from '../modules/notifications/announcement.service.js';
 import { generateOpaqueToken, hashPassword, hashToken, signAccessToken } from '../lib/crypto.js';
 
@@ -13,10 +13,17 @@ const app = createApp();
 const CSRF = 'test-csrf-token';
 const PRICE = 49900n;
 
+/** Tests share one address, so without this they would use up each other's request limit. */
+function resetLimits() {
+  for (const ip of ['127.0.0.1', '::1', '::ffff:127.0.0.1']) {
+    defaultApiLimiter.resetKey(ip);
+    contactLimiter.resetKey(ip);
+  }
+}
+
 beforeEach(async () => {
-  // Tests share one address, so without this they would use up each other's request limit.
-  for (const ip of ['127.0.0.1', '::1', '::ffff:127.0.0.1']) defaultApiLimiter.resetKey(ip);
-  await prisma.$executeRaw`TRUNCATE "User", "Course", "Bundle", "Coupon", "WebhookEvent", "AuditLog", "Announcement", "SiteSetting" CASCADE`;
+  resetLimits();
+  await prisma.$executeRaw`TRUNCATE "User", "Course", "Bundle", "Coupon", "WebhookEvent", "AuditLog", "Announcement", "SiteSetting", "ContactMessage" CASCADE`;
 });
 afterAll(() => prisma.$disconnect());
 
@@ -1126,6 +1133,9 @@ describe('Admin students and enrollments', () => {
       ['post', '/announcements'],
       ['put', `/announcements/${course.id}`],
       ['delete', `/announcements/${course.id}`],
+      ['get', '/messages'],
+      ['put', `/messages/${course.id}`],
+      ['delete', `/messages/${course.id}`],
       ['get', '/settings'],
       ['put', '/settings'],
     ];
@@ -1839,6 +1849,82 @@ describe('Announcements', () => {
       .put('/api/v1/me/notifications/read')
       .set('Cookie', cookiesFor(other));
     expect(noCsrf.status).toBe(403);
+  });
+});
+
+describe('Contact form', () => {
+  const message = {
+    name: 'Priya Shah',
+    email: 'priya@example.test',
+    phone: '',
+    topic: 'courses',
+    message: 'Is there a weekend batch?',
+    website: '',
+  };
+  const send = (over: Body = {}) =>
+    request(app).post('/api/v1/contact').send({ ...message, ...over });
+
+  it('keeps messages for administrators, who mark them as handled', async () => {
+    expect((await send()).status).toBe(201);
+    const admin = await signInAdmin();
+    expect((await admin.get('/dashboard')).body.newMessages).toBe(1);
+    const [saved] = (await admin.get('/messages?status=new')).body.messages;
+    expect(saved).toMatchObject({ name: 'Priya Shah', phone: null, handledAt: null });
+
+    expect((await admin.put(`/messages/${saved.id}`, { handled: true })).status).toBe(204);
+    expect((await admin.get('/messages?status=new')).body.total).toBe(0);
+    expect((await admin.get('/messages?status=handled&q=weekend')).body.total).toBe(1);
+    expect((await admin.delete(`/messages/${saved.id}`)).status).toBe(204);
+    expect((await admin.put(`/messages/${saved.id}`, { handled: true })).status).toBe(404);
+    const { logs } = (await admin.get('/audit-log?area=messages')).body;
+    expect(logs.map((l: { action: string }) => l.action)).toEqual([
+      'message.deleted',
+      'message.handled',
+    ]);
+    // The log outlives the message, so it must not keep what the person wrote.
+    expect(JSON.stringify(logs)).not.toContain('Priya');
+  });
+
+  it('quietly drops messages from bots, and refuses incomplete ones', async () => {
+    expect((await send({ website: 'https://spam.example' })).status).toBe(201);
+    for (const over of [
+      { email: 'nope' },
+      { name: '' },
+      { message: 'x'.repeat(3001) },
+      { topic: 'other' },
+      { handledAt: new Date().toISOString() },
+    ]) {
+      resetLimits();
+      expect((await send(over)).status, JSON.stringify(over).slice(0, 40)).toBe(400);
+    }
+    expect(await prisma.contactMessage.count()).toBe(0);
+  });
+
+  it('stops floods', async () => {
+    for (let i = 0; i < 5; i++) expect((await send()).status).toBe(201);
+    expect((await send()).status).toBe(429);
+  });
+});
+
+describe('Certificate check', () => {
+  it('shows only what is needed, for valid and withdrawn certificates', async () => {
+    const [user, course] = [await createUser(), await createCourse()];
+    const { id } = await prisma.certificate.create({
+      data: {
+        userId: user.id,
+        courseId: course.id,
+        certificateNo: 'JSK-1',
+        verificationCode: 'a'.repeat(32),
+      },
+    });
+    const check = (code: string) => request(app).get(`/api/v1/certificates/verify/${code}`);
+    const res = await check('a'.repeat(32));
+    expect(Object.keys(res.body.certificate).sort()).toEqual(
+      ['certificateNo', 'status', 'issuedAt', 'recipientName', 'courseTitle'].sort(),
+    );
+    await prisma.certificate.update({ where: { id }, data: { status: 'revoked' } });
+    expect((await check('a'.repeat(32))).body.certificate.status).toBe('revoked');
+    expect((await check('b'.repeat(32))).status).toBe(404);
   });
 });
 
