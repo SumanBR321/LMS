@@ -9,6 +9,7 @@ import { requestIdMiddleware } from './middleware/requestId.js';
 import { defaultApiLimiter } from './middleware/rateLimit.js';
 import { errorHandler, notFoundHandler } from './middleware/error.js';
 import { authRouter } from './modules/auth/auth.routes.js';
+import { twoFactorRouter } from './modules/auth/two-factor.routes.js';
 import { meRouter } from './modules/auth/me.routes.js';
 import { catalogRouter } from './modules/catalog/catalog.routes.js';
 import { commerceRouter } from './modules/commerce/commerce.routes.js';
@@ -54,6 +55,7 @@ export function createApp() {
   });
 
   app.use('/api/v1/auth', authRouter);
+  app.use('/api/v1/auth/two-factor', twoFactorRouter);
   app.use('/api/v1/me', meRouter);
   app.use('/api/v1/me', notificationsRouter);
   app.use('/api/v1', contactRouter);

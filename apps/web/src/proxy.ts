@@ -53,5 +53,6 @@ export const config = {
     '/progress/:path*',
     '/resources/:path*',
     '/settings/:path*',
+    '/two-factor',
   ],
 };

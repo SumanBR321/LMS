@@ -2,7 +2,6 @@ import type { Announcement, Prisma } from '@prisma/client';
 import { env } from '../../config/env.js';
 import { prisma } from '../../db/prisma.js';
 import { sendEmail } from '../../lib/email.js';
-import { logger } from '../../lib/logger.js';
 
 /** Emails sent per round, and how often one is tried before giving up. */
 const BATCH = 20;
@@ -141,21 +140,3 @@ const toEmail = (title: string, body: string) => ({
   action: { label: 'Open notifications', url: new URL('/notifications', env.APP_URL).toString() },
   footer: `You get this email because you have an account with us. To stop these emails, turn them off at ${new URL('/settings', env.APP_URL)}`,
 });
-
-/** Checks for due announcements and emails every 15 seconds. Returns a function that stops it. */
-export function startAnnouncementWorker(): () => void {
-  let running = false;
-  const timer = setInterval(async () => {
-    if (running) return;
-    running = true;
-    try {
-      await publishDue();
-      await sendDueEmails();
-    } catch (err) {
-      logger.error({ err }, 'Announcements could not be sent, trying again shortly');
-    } finally {
-      running = false;
-    }
-  }, 15_000);
-  return () => clearInterval(timer);
-}

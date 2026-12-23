@@ -26,7 +26,7 @@ export const test = base.extend({
 });
 export { expect };
 
-export async function logIn(page: Page, name: 'admin' | 'learner', path = '/') {
+export async function logIn(page: Page, name: 'admin' | 'guard' | 'learner', path = '/') {
   await page.goto(`/login?next=${encodeURIComponent(path)}`);
   await page.getByLabel('Email address').fill(`${name}@example.test`);
   await page.getByPlaceholder('Enter your password').fill(process.env.E2E_PASSWORD!);

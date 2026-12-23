@@ -29,6 +29,9 @@ export interface SessionUser {
   mustChangePassword: boolean;
   announcementEmails: boolean;
   deletionRequestedAt: string | null;
+  twoFactorEnabled: boolean;
+  /** True for an administrator who must set it up before doing anything else. */
+  twoFactorSetupRequired: boolean;
 }
 
 export interface DeviceSession {
@@ -41,10 +44,11 @@ export interface DeviceSession {
 
 type LoginUser = Pick<SessionUser, 'role' | 'mustChangePassword'>;
 
-export const logIn = (email: string, password: string) =>
+/** `code` is needed once the API answers TWO_FACTOR_REQUIRED. */
+export const logIn = (email: string, password: string, code?: string) =>
   apiClient<{ user: LoginUser }>('/auth/login', {
     method: 'POST',
-    body: JSON.stringify({ email, password }),
+    body: JSON.stringify({ email, password, code }),
     skipAuthRefresh: true,
   }).then((res) => res.user);
 
@@ -57,6 +61,22 @@ export const changePassword = (currentPassword: string, newPassword: string) =>
   apiClient<{ message: string }>('/auth/change-password', {
     method: 'POST',
     body: JSON.stringify({ currentPassword, newPassword }),
+  });
+
+export const startTwoFactor = (password: string) =>
+  apiClient<{ secret: string; url: string }>('/auth/two-factor/setup', {
+    method: 'POST',
+    body: JSON.stringify({ password }),
+  });
+export const enableTwoFactor = (code: string) =>
+  apiClient<{ recoveryCodes: string[] }>('/auth/two-factor/enable', {
+    method: 'POST',
+    body: JSON.stringify({ code }),
+  }).then((res) => res.recoveryCodes);
+export const disableTwoFactor = (password: string, code: string) =>
+  apiClient<void>('/auth/two-factor/disable', {
+    method: 'POST',
+    body: JSON.stringify({ password, code }),
   });
 
 export const updateProfile = (input: { fullName: string; phone: string }) =>
@@ -93,6 +113,7 @@ export const isInvalidLink = (err: unknown) =>
 
 export function authErrorMessage(err: unknown): string {
   if (err instanceof ApiError) {
+    if (err.code === 'LOGIN_LOCKED') return err.message;
     if (err.code === 'RATE_LIMITED') return 'Too many attempts. Please wait a few minutes and try again.';
     if (err.code === 'VALIDATION_ERROR') return 'Please check the details you entered and try again.';
     if (err.status < 500) return err.message;

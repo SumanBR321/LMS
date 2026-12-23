@@ -19,7 +19,7 @@ The platform is still being built and is **not ready for real customers**.
 
 | Area | State |
 |---|---|
-| Registration, login, logout, email verification, passwords, profile, signed-in devices | Working from website to database |
+| Registration, login, logout, email verification, passwords, profile, signed-in devices, two-step login for administrators | Working from website to database |
 | Home, course and bundle pages, course search | Show the published courses in the database |
 | Free courses, learner dashboard, My Courses, progress, live sessions, certificates list | Working from website to database |
 | A learner's orders and receipts, notifications, settings | Working from website to database. Receipts are not tax invoices |
@@ -116,6 +116,7 @@ Unpublishing or archiving a course also closes it for learners who have already 
 - **Coupons:** create one under **Coupons**, as a percentage or an amount off. You can limit the dates, the number of uses, and which courses or bundles it works for. A code cannot be renamed, and once it is part of an order it can only be turned off. An unpaid order holds its use of the coupon for 30 minutes.
 - **Reports:** choose a period under **Reports** to see revenue over time, sales per course and bundle, and how many students finished. **Export CSV** saves the table for Excel or Google Sheets. Days follow Indian time.
 - **Announcements:** write one under **Announcements** for all students, the students of one course, or the buyers of one bundle. Send it now or choose a time. Students see it under **Notifications**, and by email if you tick that box and they have not turned these emails off. Deleting one removes it for everyone, but emails cannot be called back.
+- **Two-step login:** turn it on under **Settings** with an authenticator app, and keep the recovery codes somewhere safe. On the live website, every administrator must do this before anything else opens. If someone loses both phone and codes, run `npm run admin:reset-2fa -- their@email.com` on the server.
 - **Contact messages:** open **Messages**. Each one is also emailed to the support email under **Settings**, and replying to that email answers the visitor. Mark it as handled when done.
 - **Contact details:** fill in **Settings** before launch. The contact page and receipts use them, and empty ones are hidden. The same page shows whether Razorpay and email are set up, and lets you change your own password.
 - **Order numbers:** students see numbers such as `JL-000123`. Search for one under **Payments**.
@@ -140,7 +141,7 @@ Unpublishing or archiving a course also closes it for learners who have already 
 | `npm run db:seed:sample` | Add made-up courses to a development database. Safe to run again |
 | `docker compose down` | Stop the database and mailbox. Data is kept |
 
-Run the tests and the type check before every commit.
+Run the tests and the type check before every commit. GitHub runs them again after every push, together with the browser tests and a search for committed secrets: see the **Actions** tab.
 
 ## Settings
 
@@ -154,6 +155,7 @@ The API, database tools and Docker read `.env` in the main folder. The API refus
 | `TRUST_PROXY_HOPS` | Number of proxies in front of the API: `0` locally, usually `1` on a hosting platform. If wrong, visitors can share one login limit or avoid it |
 | `DATABASE_URL` | PostgreSQL connection |
 | `JWT_ACCESS_SECRET`, `REFRESH_TOKEN_PEPPER`, `CSRF_SECRET` | Security secrets, different in every environment |
+| `REQUIRE_ADMIN_2FA` | `true` makes administrators set up two-step login on a development computer too. When live they always must |
 | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` | From the Razorpay dashboard. Use test keys everywhere except production |
 | `SMTP_URL` | Mail server, such as `smtp://user:password@smtp.example.com:587`. Works with Amazon SES, Resend and others |
 | `EMAIL_FROM` | Sender name and address |
@@ -206,7 +208,7 @@ Finish the items under [Current status](#current-status) first.
 4. **Website.** Set the two `NEXT_PUBLIC_` settings, build with `npm ci --include=dev && npm run build:web`, and start with `npm run start:web`.
 5. **Email.** Verify the sending domain with the provider (SPF, DKIM and DMARC records), or messages will land in spam.
 6. **Razorpay.** Add the webhook `https://<api address>/api/v1/webhooks/razorpay` with the events `payment.captured`, `payment.failed` and `order.paid`. Its secret must match `RAZORPAY_WEBHOOK_SECRET`.
-7. **First administrator.** Set `SEED_ADMIN_EMAIL` to a real mailbox, run `npm run db:seed` once, log in and replace the temporary password, then remove both `SEED_ADMIN_` settings.
+7. **First administrator.** Set `SEED_ADMIN_EMAIL` to a real mailbox, run `npm run db:seed` once, log in, replace the temporary password and set up two-step login, then remove both `SEED_ADMIN_` settings.
 
 ## Keep it running
 
@@ -215,7 +217,7 @@ Finish the items under [Current status](#current-status) first.
 - **Backups:** practise restoring one before launch and a few times a year.
 - **Payments needing attention:** a payment that does not match its order is not applied automatically. The admin dashboard shows a warning, and **Payments**, **Messages from Razorpay** says why. The API log also has `Razorpay webhook needs manual review`.
 - **Updates:** run `npm audit` monthly, update, then run the tests.
-- **A leaked secret:** replace it at once and restart the API. Changing `JWT_ACCESS_SECRET` or `REFRESH_TOKEN_PEPPER` signs everyone out, and changing `REFRESH_TOKEN_PEPPER` also cancels unused email links.
+- **A leaked secret:** replace it at once and restart the API. Changing `JWT_ACCESS_SECRET` or `REFRESH_TOKEN_PEPPER` signs everyone out, and changing `REFRESH_TOKEN_PEPPER` also cancels unused email links and stops two-step login from working, so reset it for every administrator with `npm run admin:reset-2fa`.
 - **When someone leaves:** remove them from every account above and replace the secrets they could see.
 
 ## Troubleshooting
@@ -228,4 +230,5 @@ Finish the items under [Current status](#current-status) first.
 | The port is already in use | Change `POSTGRES_PORT` and the port in both database addresses |
 | "We could not reach the server" on the website | Start the API, and check `APP_URL` and `NEXT_PUBLIC_API_URL` |
 | No email arrives | Look for `Email could not be sent` in the API log. A new link can be requested once a minute |
+| `Too many wrong attempts` | Five wrong passwords lock an account for 1 to 15 minutes. Waiting or resetting the password unlocks it |
 | `Too many authentication attempts` | Wait 15 minutes. If it affects everyone when live, check `TRUST_PROXY_HOPS` |

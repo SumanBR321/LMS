@@ -9,10 +9,12 @@ import { ErrorState } from '@/components/ui/Feedback';
 export function RequireSession({
   role,
   allowPasswordChange = false,
+  allowTwoFactorSetup = false,
   children,
 }: {
   role?: 'admin';
   allowPasswordChange?: boolean;
+  allowTwoFactorSetup?: boolean;
   children: React.ReactNode;
 }) {
   const router = useRouter();
@@ -22,6 +24,7 @@ export function RequireSession({
   if (status === 'guest') redirectTo = '/login';
   else if (user?.mustChangePassword && !allowPasswordChange) redirectTo = '/change-password';
   else if (user && role && user.role !== role) redirectTo = '/forbidden';
+  else if (user?.twoFactorSetupRequired && role && !allowTwoFactorSetup) redirectTo = '/two-factor';
 
   React.useEffect(() => {
     if (!redirectTo) return;

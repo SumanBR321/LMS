@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/Input';
 import { PasswordInput } from '@/components/ui/PasswordInput';
 import { Button } from '@/components/ui/Button';
 import { FormAlert } from '@/components/auth/FormAlert';
+import { ApiError } from '@/lib/api-client';
 import { authErrorMessage, homePathFor, logIn } from '@/lib/auth-api';
 import { safeInternalPath } from '@/lib/safe-redirect';
 
@@ -16,6 +17,9 @@ function LoginForm() {
   const searchParams = useSearchParams();
   const [email, setEmail] = React.useState('');
   const [password, setPassword] = React.useState('');
+  /** Shown after the password was right, for accounts with two-step login. */
+  const [askCode, setAskCode] = React.useState(false);
+  const [code, setCode] = React.useState('');
   const [error, setError] = React.useState<string | null>(null);
   const [submitting, setSubmitting] = React.useState(false);
 
@@ -25,7 +29,7 @@ function LoginForm() {
 
     setSubmitting(true);
     try {
-      const user = await logIn(email.trim(), password);
+      const user = await logIn(email.trim(), password, askCode ? code : undefined);
       // A full page load drops redirects the router cached while signed out.
       window.location.replace(
         user.mustChangePassword
@@ -33,7 +37,8 @@ function LoginForm() {
           : (safeInternalPath(searchParams.get('next')) ?? homePathFor(user)),
       );
     } catch (err) {
-      setError(authErrorMessage(err));
+      if (err instanceof ApiError && err.code === 'TWO_FACTOR_REQUIRED') setAskCode(true);
+      else setError(authErrorMessage(err));
       setSubmitting(false);
     }
   };
@@ -55,6 +60,7 @@ function LoginForm() {
           autoComplete="username"
           required
           value={email}
+          readOnly={askCode}
           onChange={(e) => setEmail(e.target.value)}
           placeholder="you@example.com"
         />
@@ -77,10 +83,25 @@ function LoginForm() {
             autoComplete="current-password"
             required
             value={password}
+            readOnly={askCode}
             onChange={(e) => setPassword(e.target.value)}
             placeholder="Enter your password"
           />
         </div>
+
+        {askCode && (
+          <Input
+            label="Login code"
+            name="code"
+            autoComplete="one-time-code"
+            required
+            autoFocus
+            maxLength={20}
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+            helperText="Open your authenticator app for the 6-digit code, or use a recovery code."
+          />
+        )}
 
         <Button type="submit" variant="primary" size="lg" loading={submitting} className="w-full">
           Log in

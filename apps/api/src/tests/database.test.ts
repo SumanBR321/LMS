@@ -5,7 +5,7 @@ import type { Prisma, UserRole } from '@prisma/client';
 import { toCsv } from '@jaskron/shared';
 import { createApp } from '../app.js';
 import { prisma } from '../db/prisma.js';
-import { contactLimiter, defaultApiLimiter } from '../middleware/rateLimit.js';
+import { authLimiter, contactLimiter, defaultApiLimiter } from '../middleware/rateLimit.js';
 import { publishDue } from '../modules/notifications/announcement.service.js';
 import { generateOpaqueToken, hashPassword, hashToken, signAccessToken } from '../lib/crypto.js';
 
@@ -23,7 +23,8 @@ function resetLimits() {
 
 beforeEach(async () => {
   resetLimits();
-  await prisma.$executeRaw`TRUNCATE "User", "Course", "Bundle", "Coupon", "WebhookEvent", "AuditLog", "Announcement", "SiteSetting", "ContactMessage" CASCADE`;
+  await prisma.$executeRaw`TRUNCATE "User", "Course", "Bundle", "Coupon", "WebhookEvent", "AuditLog", "Announcement", "SiteSetting", "ContactMessage",
+    "LoginThrottle" CASCADE`;
 });
 afterAll(() => prisma.$disconnect());
 
@@ -566,6 +567,48 @@ describe('Public catalog', () => {
       .set('Idempotency-Key', crypto.randomUUID())
       .send({ itemType: 'bundle', itemId: empty.id });
     expect(order.status).toBe(404);
+  });
+});
+
+describe('Login lockout', () => {
+  const PASSWORD = 'a-good-password';
+  /** Without the limit per address, so only the limit per account can stop it. */
+  const logIn = (email: string, password: string) => {
+    authLimiter.resetKey('::ffff:127.0.0.1');
+    authLimiter.resetKey('127.0.0.1');
+    return request(app).post('/api/v1/auth/login').send({ email, password });
+  };
+  const newUser = async () => createUser({ passwordHash: await hashPassword(PASSWORD) });
+
+  it('locks after five wrong passwords, the same for addresses without an account', async () => {
+    const { email } = await newUser();
+    for (const target of [email, 'nobody@example.test']) {
+      for (let i = 0; i < 5; i++) expect((await logIn(target, 'wrong')).status).toBe(401);
+      const locked = await logIn(target, PASSWORD);
+      expect([locked.status, locked.body.error.code]).toEqual([429, 'LOGIN_LOCKED']);
+    }
+    // When the time is over, the right password works and clears the count.
+    await prisma.loginThrottle.updateMany({ data: { lockedUntil: new Date(0) } });
+    expect((await logIn(email, PASSWORD)).status).toBe(200);
+    expect(await prisma.loginThrottle.count()).toBe(1);
+  });
+
+  it('counts guesses that arrive at the same moment', async () => {
+    const { email } = await newUser();
+    const results = await Promise.all(Array.from({ length: 12 }, () => logIn(email, 'wrong')));
+    expect(results.filter((r) => r.status === 401)).toHaveLength(5);
+  });
+
+  it('locks longer every time, up to 15 minutes', async () => {
+    const { email } = await newUser();
+    const minutes = [];
+    for (let i = 0; i < 11; i++) {
+      await logIn(email, 'wrong');
+      const { lockedUntil } = await prisma.loginThrottle.findFirstOrThrow();
+      if (lockedUntil) minutes.push(Math.round((lockedUntil.getTime() - Date.now()) / 60_000));
+      await prisma.loginThrottle.updateMany({ data: { lockedUntil: null } });
+    }
+    expect(minutes).toEqual([1, 2, 4, 8, 15, 15, 15]);
   });
 });
 

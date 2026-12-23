@@ -3,6 +3,7 @@
 import { ContactForm } from '@/components/admin/ContactForm';
 import { PageHeader } from '@/components/admin/PageHeader';
 import { ActiveSessions } from '@/components/auth/ActiveSessions';
+import { TwoFactor } from '@/components/auth/TwoFactor';
 import { ChangePasswordForm } from '@/components/auth/ChangePasswordForm';
 import { DashboardShell } from '@/components/layout/DashboardShell';
 import { LoadState } from '@/components/learner/LoadState';
@@ -83,6 +84,9 @@ export default function AdminSettingsPage() {
             </Card>
           </>
         )}
+        <Card>
+          <TwoFactor />
+        </Card>
         <Card>
           <h3 className="text-lg font-semibold text-[var(--text-heading)]">Your password</h3>
           <ChangePasswordForm />

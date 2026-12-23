@@ -93,6 +93,13 @@ model User {
   announcementEmails  Boolean    @default(true)
   /// When the learner asked for their account to be deleted
   deletionRequestedAt DateTime?  @db.Timestamptz
+  /// Encrypted key of the authenticator app. Not in use until `totpEnabledAt` is set.
+  totpSecret          String?
+  totpEnabledAt       DateTime?  @db.Timestamptz
+  /// The last 30-second step a code was used for, so that no code works twice
+  totpLastStep        Int        @default(0)
+  /// Hashes of the recovery codes that are left
+  recoveryCodes       String[]   @default([])
   createdAt           DateTime   @default(now()) @db.Timestamptz
   updatedAt           DateTime   @updatedAt @db.Timestamptz
 
@@ -127,6 +134,14 @@ model RefreshToken {
 
   @@index([userId])
   @@index([familyId])
+}
+
+/// Failed logins per email address, whether or not it has an account
+model LoginThrottle {
+  key         String    @id
+  failures    Int
+  lockedUntil DateTime? @db.Timestamptz
+  updatedAt   DateTime  @default(now()) @db.Timestamptz
 }
 
 model EmailToken {

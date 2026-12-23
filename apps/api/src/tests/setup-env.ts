@@ -14,5 +14,6 @@ process.env.SMTP_URL = '';
 process.env.JWT_ACCESS_SECRET = 'test_jwt_access_secret_minimum_32_characters_long';
 process.env.REFRESH_TOKEN_PEPPER = 'test_refresh_token_pepper_minimum_32_characters';
 process.env.CSRF_SECRET = 'test_csrf_secret_minimum_32_characters_long_123';
+process.env.REQUIRE_ADMIN_2FA = 'false';
 process.env.RAZORPAY_KEY_SECRET = 'test_key_secret_123';
 process.env.RAZORPAY_WEBHOOK_SECRET = 'test_webhook_secret_123';

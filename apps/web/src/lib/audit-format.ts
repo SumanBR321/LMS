@@ -3,6 +3,9 @@ import { fieldLabels, type AuditMetadata } from '@/lib/admin-api';
 import { formatDate } from '@/lib/catalog-format';
 
 const ACTIONS: Record<string, string> = {
+  'user.two_step_login_on': 'Two-step login turned on',
+  'user.two_step_login_off': 'Two-step login turned off',
+  'user.two_step_login_reset': 'Two-step login reset on the server',
   'enrollment.granted': 'Access given',
   'enrollment.revoked': 'Access removed',
   'enrollment.restored': 'Access restored',

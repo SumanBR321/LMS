@@ -25,7 +25,7 @@ const columns: Column<AuditEntry>[] = [
     header: 'Administrator',
     cell: (l) => (
       <>
-        <span className="block text-[var(--text-heading)]">{l.actor?.fullName ?? 'Deleted'}</span>
+        <span className="block text-[var(--text-heading)]">{l.actor?.fullName ?? 'Nobody (server command)'}</span>
         <span className="block text-xs text-[var(--text-muted)]">{l.actor?.email}</span>
       </>
     ),
@@ -70,7 +70,7 @@ export default function AdminAuditLogPage() {
               label: 'Filter by area',
               options: [
                 ['', 'All areas'],
-                ['students', 'Students'],
+                ['students', 'Accounts'],
                 ['enrollments', 'Enrollments'],
                 ['courses', 'Courses'],
                 ['bundles', 'Bundles'],

@@ -30,6 +30,8 @@ const envSchema = z.object({
     .or(z.literal(''))
     .default(''),
   EMAIL_FROM: z.string().min(3).default('JASKRON Learn <no-reply@example.test>'),
+  // Staging and production always require it.
+  REQUIRE_ADMIN_2FA: z.enum(['true', 'false']).default('false'),
 }).superRefine((values, ctx) => {
   if (!['staging', 'production'].includes(values.NODE_ENV)) return;
   if (!values.SMTP_URL) {
@@ -51,3 +53,6 @@ export const env = parsed.data;
 
 /** Staging and production: HTTPS, Secure cookies and encrypted SMTP are mandatory. */
 export const isDeployed = env.NODE_ENV === 'production' || env.NODE_ENV === 'staging';
+
+/** Whether administrators must use an authenticator app before they can do anything. */
+export const adminTwoFactorRequired = isDeployed || env.REQUIRE_ADMIN_2FA === 'true';

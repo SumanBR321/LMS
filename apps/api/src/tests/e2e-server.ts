@@ -22,7 +22,7 @@ const { prisma } = await import('../db/prisma.js');
 const { hashPassword } = await import('../lib/crypto.js');
 
 await prisma.$executeRaw`TRUNCATE "User", "Category", "Course", "Bundle", "Coupon", "WebhookEvent",
-  "AuditLog", "Announcement", "SiteSetting", "ContactMessage" CASCADE`;
+  "AuditLog", "Announcement", "SiteSetting", "ContactMessage", "LoginThrottle" CASCADE`;
 run('npx tsx src/db/seed-sample.ts');
 
 const passwordHash = await hashPassword(password);
@@ -39,6 +39,7 @@ const createUser = (name: string, over = {}) =>
     },
   });
 await createUser('admin', { role: 'admin' });
+await createUser('guard', { role: 'admin' });
 const learner = await createUser('learner');
 
 const course = await prisma.course.findFirstOrThrow({

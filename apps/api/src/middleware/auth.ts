@@ -1,14 +1,14 @@
 import crypto from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
 import { prisma } from '../db/prisma.js';
-import { env } from '../config/env.js';
+import { adminTwoFactorRequired, env } from '../config/env.js';
 import { verifyAccessToken, type AccessTokenClaims } from '../lib/crypto.js';
 import { AppError } from './error.js';
 
 declare global {
   namespace Express {
     interface Request {
-      auth?: AccessTokenClaims & { mustChangePassword: boolean };
+      auth?: AccessTokenClaims & { mustChangePassword: boolean; twoFactorEnabled: boolean };
     }
   }
 }
@@ -32,7 +32,7 @@ export async function requireAuth(req: Request, _res: Response, next: NextFuncti
   try {
     user = await prisma.user.findUnique({
       where: { id: claims.sub },
-      select: { id: true, role: true, status: true, mustChangePassword: true },
+      select: { id: true, role: true, status: true, mustChangePassword: true, totpEnabledAt: true },
     });
   } catch (err) {
     // Express 4 does not catch async rejections; without this a DB outage crashes the process.
@@ -50,6 +50,7 @@ export async function requireAuth(req: Request, _res: Response, next: NextFuncti
     role: user.role,
     sid: claims.sid,
     mustChangePassword: user.mustChangePassword,
+    twoFactorEnabled: user.totpEnabledAt !== null,
   };
   next();
 }
@@ -66,6 +67,10 @@ export function requireRole(...allowedRoles: AccessTokenClaims['role'][]) {
     }
     if (req.auth.mustChangePassword) {
       next(new AppError(403, 'PASSWORD_CHANGE_REQUIRED', 'Change your password to continue'));
+      return;
+    }
+    if (req.auth.role === 'admin' && adminTwoFactorRequired && !req.auth.twoFactorEnabled) {
+      next(new AppError(403, 'TWO_FACTOR_SETUP_REQUIRED', 'Set up two-step login to continue'));
       return;
     }
     next();

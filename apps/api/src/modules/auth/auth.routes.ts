@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { Router, type Response } from 'express';
 import { z } from 'zod';
 import { prisma } from '../../db/prisma.js';
-import { env, isDeployed } from '../../config/env.js';
+import { adminTwoFactorRequired, env, isDeployed } from '../../config/env.js';
 import { authLimiter } from '../../middleware/rateLimit.js';
 import { requireAuth, requireCsrf } from '../../middleware/auth.js';
 import { AppError } from '../../middleware/error.js';
@@ -14,6 +14,8 @@ import {
   verifyPassword,
 } from '../../lib/crypto.js';
 import { consumeEmailToken, sendTokenEmail } from './email-tokens.js';
+import { clearFailedLogins, countLoginAttempt, forgiveLoginAttempt } from './login-throttle.js';
+import { checkSecondFactor } from './two-factor.js';
 
 export const authRouter = Router();
 
@@ -108,6 +110,8 @@ const loginSchema = z
   .object({
     email: z.string().trim().email().toLowerCase(),
     password: z.string().min(1).max(128),
+    /** From the authenticator app, or a recovery code. */
+    code: z.string().trim().min(1).max(20).optional(),
   })
   .strict();
 
@@ -116,6 +120,8 @@ const dummyHash = hashPassword(generateOpaqueToken());
 authRouter.post('/login', authLimiter, async (req, res, next) => {
   try {
     const input = loginSchema.parse(req.body);
+    // Counted before checking, so many guesses sent at once cannot slip through.
+    await countLoginAttempt(input.email);
     const user = await prisma.user.findUnique({ where: { email: input.email } });
 
     // Verify against a dummy hash for unknown emails so both cases take the same time.
@@ -127,6 +133,18 @@ authRouter.post('/login', authLimiter, async (req, res, next) => {
     if (user.status === 'suspended') {
       throw new AppError(403, 'ACCOUNT_SUSPENDED', 'Account is suspended');
     }
+
+    if (user.totpEnabledAt) {
+      if (!input.code) {
+        // Not a wrong guess. Only this one attempt is taken back, never earlier wrong codes.
+        await forgiveLoginAttempt(input.email);
+        throw new AppError(401, 'TWO_FACTOR_REQUIRED', 'Enter the code from your authenticator app');
+      }
+      if (!(await checkSecondFactor(user, input.code))) {
+        throw new AppError(401, 'TWO_FACTOR_INVALID', 'That code is not correct or was already used');
+      }
+    }
+    await clearFailedLogins(input.email);
 
     const familyId = crypto.randomUUID();
     const rawRefresh = generateOpaqueToken();
@@ -276,9 +294,18 @@ authRouter.get('/me', requireAuth, async (req, res, next) => {
         mustChangePassword: true,
         announcementEmails: true,
         deletionRequestedAt: true,
+        totpEnabledAt: true,
       },
     });
-    res.status(200).json({ user });
+    if (!user) throw new AppError(401, 'UNAUTHORIZED', 'Authentication required');
+    const { totpEnabledAt, ...fields } = user;
+    res.status(200).json({
+      user: {
+        ...fields,
+        twoFactorEnabled: totpEnabledAt !== null,
+        twoFactorSetupRequired: user.role === 'admin' && adminTwoFactorRequired && !totpEnabledAt,
+      },
+    });
   } catch (err) {
     next(err);
   }
@@ -327,10 +354,11 @@ authRouter.post('/reset-password', authLimiter, async (req, res, next) => {
 
     await prisma.$transaction(async (tx) => {
       const userId = await consumeEmailToken(tx, token, 'reset_password');
-      await tx.user.update({
+      const { email } = await tx.user.update({
         where: { id: userId },
         data: { passwordHash, mustChangePassword: false },
       });
+      await clearFailedLogins(email, tx);
       await tx.refreshToken.updateMany({
         where: { userId, revokedAt: null },
         data: { revokedAt: new Date() },
