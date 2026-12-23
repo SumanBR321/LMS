@@ -1,8 +1,10 @@
 import type { Prisma } from '@prisma/client';
+import { formatInrFromPaise, formatOrderNumber } from '@jaskron/shared';
 import { z } from 'zod';
 import { prisma } from '../../db/prisma.js';
 import { logger } from '../../lib/logger.js';
 import { accessUntil } from '../learning/enrollment.service.js';
+import { notify } from '../notifications/notify.js';
 
 // Razorpay adds fields over time, so unknown keys are ignored here rather than rejected.
 export const webhookPayloadSchema = z.object({
@@ -124,6 +126,12 @@ async function applyEvent(
 
   await tx.order.update({ where: { id: order.id }, data: { status: 'paid' } });
   await enrollOrderItems(tx, order);
+  await notify(tx, order.userId, {
+    title: `You're enrolled: ${order.items.map((i) => i.title).join(', ')}`,
+    body: `We received your payment of ${formatInrFromPaise(Number(order.totalPaise))} for order ${formatOrderNumber(order.number)}.\nOpen My Courses to start learning.`,
+    link: `/orders/${order.id}`,
+    linkLabel: 'View receipt',
+  });
   return { outcome: 'processed' };
 }
 
@@ -149,17 +157,8 @@ async function enrollOrderItems(
   order: Prisma.OrderGetPayload<{ include: { items: true } }>,
 ): Promise<void> {
   for (const item of order.items) {
-    const isBundle = item.itemType === 'bundle';
-    const courseIds = isBundle
-      ? (
-          await tx.bundleCourse.findMany({
-            where: { bundleId: item.itemId },
-            select: { courseId: true },
-          })
-        ).map((bc) => bc.courseId)
-      : [item.itemId];
-
-    for (const courseId of courseIds) {
+    // The courses that were in the bundle when it was ordered, not the ones in it now.
+    for (const courseId of item.courseIds) {
       const key = { userId_courseId: { userId: order.userId, courseId } };
       const [course, existing] = [
         await tx.course.findUniqueOrThrow({
@@ -180,7 +179,7 @@ async function enrollOrderItems(
           userId: order.userId,
           courseId,
           orderId: order.id,
-          source: isBundle ? 'bundle' : 'purchase',
+          source: item.itemType === 'bundle' ? 'bundle' : 'purchase',
           status: 'active',
           expiresAt,
         },

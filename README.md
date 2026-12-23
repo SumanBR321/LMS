@@ -32,12 +32,12 @@ The platform is still being built and is **not ready for real customers**.
 | Checkout page | Shows the real item and price and checks coupons, but the payment itself is a demo |
 | Payment confirmation from Razorpay (webhook) | Built and tested |
 | Creating the order with Razorpay | Not built: order IDs are placeholders, so no payment can be taken |
-| Emails about payments, enrollments and live sessions | Not built |
+| Emails about payments, courses given by an administrator, and announcements | Working. They also appear under **Notifications** |
 | Video playback, file uploads, certificate PDFs | Not built: video access tokens are placeholders |
 
 ## Run it on your computer
 
-You need [Node.js](https://nodejs.org) 22 or newer, [Git](https://git-scm.com) and [Docker Desktop](https://www.docker.com/products/docker-desktop/). Docker runs the database and a test mailbox. Run every command from the project's main folder.
+You need [Node.js](https://nodejs.org) 22.18 or newer, [Git](https://git-scm.com) and [Docker Desktop](https://www.docker.com/products/docker-desktop/). Docker runs the database and a test mailbox. Run every command from the project's main folder.
 
 **1. Install the packages**
 
@@ -114,7 +114,7 @@ Unpublishing or archiving a course also closes it for learners who have already 
 
 ## Manage the platform
 
-- **Bundles:** create one under **Bundles**, add at least two published courses, set a price above zero, then **Publish**. Bundles that have been ordered can be archived but not deleted.
+- **Bundles:** create one under **Bundles**, add at least two published courses, set a price above zero, then **Publish**. Bundles that have been ordered can be archived but not deleted. Changing a bundle later does not change what earlier buyers get.
 - **Coupons:** create one under **Coupons**, as a percentage or an amount off. You can limit the dates, the number of uses, and which courses or bundles it works for. A code cannot be renamed, and once it is part of an order it can only be turned off. An unpaid order holds its use of the coupon for 30 minutes.
 - **Reports:** choose a period under **Reports** to see revenue over time, sales per course and bundle, and how many students finished. **Export CSV** saves the table for Excel or Google Sheets. Days follow Indian time.
 - **Announcements:** write one under **Announcements** for all students, the students of one course, or the buyers of one bundle. Send it now or choose a time. Students see it under **Notifications**, and by email if you tick that box and they have not turned these emails off. Deleting one removes it for everyone, but emails cannot be called back.

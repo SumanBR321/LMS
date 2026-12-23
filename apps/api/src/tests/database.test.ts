@@ -73,7 +73,12 @@ async function createLesson(courseId: string, isFreePreview = false) {
   });
 }
 
-async function createOrder(userId: string, itemId: string, itemType = 'course') {
+async function createOrder(
+  userId: string,
+  itemId: string,
+  itemType = 'course',
+  courseIds = itemType === 'course' ? [itemId] : [],
+) {
   return prisma.order.create({
     data: {
       userId,
@@ -81,7 +86,7 @@ async function createOrder(userId: string, itemId: string, itemType = 'course') 
       totalPaise: PRICE,
       razorpayOrderId: `order_${crypto.randomUUID()}`,
       idempotencyKey: crypto.randomUUID(),
-      items: { create: { itemType, itemId, title: 'Course', pricePaise: PRICE } },
+      items: { create: { itemType, itemId, title: 'Course', courseIds, pricePaise: PRICE } },
     },
   });
 }
@@ -141,6 +146,9 @@ describe('Razorpay webhook enrollment', () => {
 
     expect(first.body.outcome).toBe('processed');
     expect(replay.body.outcome).toBe('duplicate');
+    expect(await prisma.notification.findMany()).toMatchObject([
+      { title: "You're enrolled: Course", link: `/orders/${order.id}`, emailDueAt: null },
+    ]);
     expect(await orderStatus(order.id)).toBe('paid');
     expect(await prisma.enrollment.count()).toBe(1);
     expect(await prisma.payment.count()).toBe(1);
@@ -237,7 +245,7 @@ describe('Razorpay webhook enrollment', () => {
     expect(await daysLeft()).toBeNull();
   });
 
-  it('enrolls every course in a bundle', async () => {
+  it('enrolls the courses a bundle had when it was ordered, not later ones', async () => {
     const user = await createUser();
     const courses = [await createCourse(), await createCourse()];
     const bundle = await prisma.bundle.create({
@@ -249,9 +257,20 @@ describe('Razorpay webhook enrollment', () => {
         courses: { create: courses.map((c) => ({ courseId: c.id })) },
       },
     });
-    const order = await createOrder(user.id, bundle.id, 'bundle');
-    await sendWebhook(order.razorpayOrderId!);
-    expect(await prisma.enrollment.count({ where: { userId: user.id, source: 'bundle' } })).toBe(2);
+    const { body } = await request(app)
+      .post('/api/v1/orders')
+      .set('Cookie', cookiesFor(user))
+      .set('X-CSRF-Token', CSRF)
+      .set('Idempotency-Key', 'bundle')
+      .send({ itemType: 'bundle', itemId: bundle.id });
+    // The bundle is changed before the payment arrives.
+    const added = await createCourse();
+    await prisma.bundleCourse.deleteMany({ where: { courseId: courses[0]!.id } });
+    await prisma.bundleCourse.create({ data: { bundleId: bundle.id, courseId: added.id } });
+
+    await sendWebhook(body.order.razorpayOrderId);
+    const enrolled = await prisma.enrollment.findMany({ where: { userId: user.id, source: 'bundle' } });
+    expect(enrolled.map((e) => e.courseId).sort()).toEqual(courses.map((c) => c.id).sort());
   });
 });
 

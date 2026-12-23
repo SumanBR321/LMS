@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import Link from 'next/link';
 import { Bell } from 'lucide-react';
 import { formatIstDateTime } from '@jaskron/shared';
 import { Pages } from '@/components/admin/ListView';
@@ -43,7 +44,7 @@ export default function NotificationsPage() {
       <div className="mx-auto max-w-[800px] space-y-6">
         <PageHeader
           title="Notifications"
-          description="Announcements about your courses and the platform."
+          description="News about your courses, your orders and the platform."
           action={
             <div className="flex flex-wrap items-center gap-2">
               <select
@@ -75,7 +76,7 @@ export default function NotificationsPage() {
             icon={<Bell className="h-8 w-8" aria-hidden="true" />}
             title={list.narrowed ? 'Nothing unread' : 'No notifications yet'}
             description={
-              list.narrowed ? 'You have read everything.' : 'Announcements will appear here.'
+              list.narrowed ? 'You have read everything.' : 'News will appear here.'
             }
           />
         ) : (
@@ -102,19 +103,32 @@ export default function NotificationsPage() {
                     <p className="mt-1.5 text-xs text-[var(--text-muted)]">
                       {formatIstDateTime(n.createdAt)}
                     </p>
-                    {!n.readAt && (
-                      <Button
-                        variant="link"
-                        size="sm"
-                        className="mt-1 text-xs font-semibold"
-                        aria-label={`Mark as read: ${n.title}`}
-                        loading={busy === n.id}
-                        disabled={busy !== null}
-                        onClick={() => void run(n.id, () => markRead(n.id))}
-                      >
-                        Mark as read
-                      </Button>
-                    )}
+                    <div className="mt-1 flex flex-wrap items-center gap-4">
+                      {n.link && (
+                        <Link
+                          href={n.link}
+                          onClick={() => {
+                            if (!n.readAt) void markRead(n.id).catch(() => undefined);
+                          }}
+                          className="text-xs font-semibold text-[var(--text-link)] hover:underline"
+                        >
+                          {n.linkLabel}
+                        </Link>
+                      )}
+                      {!n.readAt && (
+                        <Button
+                          variant="link"
+                          size="sm"
+                          className="text-xs font-semibold"
+                          aria-label={`Mark as read: ${n.title}`}
+                          loading={busy === n.id}
+                          disabled={busy !== null}
+                          onClick={() => void run(n.id, () => markRead(n.id))}
+                        >
+                          Mark as read
+                        </Button>
+                      )}
+                    </div>
                   </div>
                 </li>
               ))}

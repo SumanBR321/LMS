@@ -1,11 +1,7 @@
 import type { Announcement, Prisma } from '@prisma/client';
-import { env } from '../../config/env.js';
 import { prisma } from '../../db/prisma.js';
-import { sendEmail } from '../../lib/email.js';
 
-/** Emails sent per round, and how often one is tried before giving up. */
-const BATCH = 20;
-const MAX_ATTEMPTS = 5;
+/** Notifications saved per statement. */
 const CHUNK = 1000;
 
 type Audience = Pick<Announcement, 'audience' | 'audienceId'>;
@@ -91,52 +87,3 @@ export async function publishDue(): Promise<void> {
     if (!sent) return;
   }
 }
-
-/**
- * Sends waiting announcement emails until none are due. Each is claimed first and tried again later
- * if sending fails or the API stops half-way, with a longer wait every time.
- */
-export async function sendDueEmails(): Promise<void> {
-  for (;;) {
-    const claimed = await prisma.$queryRaw<{ id: string }[]>`
-      UPDATE "Notification"
-      SET "emailAttempts" = "emailAttempts" + 1,
-          "emailDueAt" = now() + interval '10 minutes' * ("emailAttempts" + 1)
-      WHERE "id" IN (
-        SELECT "id" FROM "Notification" WHERE "emailDueAt" <= now()
-        ORDER BY "emailDueAt" LIMIT ${BATCH} FOR UPDATE SKIP LOCKED
-      ) RETURNING "id"`;
-    if (claimed.length === 0) return;
-
-    const rows = await prisma.notification.findMany({
-      where: { id: { in: claimed.map((c) => c.id) } },
-      select: {
-        id: true,
-        title: true,
-        body: true,
-        emailAttempts: true,
-        user: { select: { email: true, status: true, announcementEmails: true } },
-      },
-    });
-    for (const { id, title, body, emailAttempts, user } of rows) {
-      // They may have turned these emails off, or been suspended, since it was announced.
-      const wanted = user.announcementEmails && user.status !== 'suspended';
-      const sent = wanted && (await sendEmail(user.email, toEmail(title, body ?? '')));
-      if (sent || !wanted || emailAttempts >= MAX_ATTEMPTS) {
-        // updateMany, because the announcement may have been deleted meanwhile.
-        await prisma.notification.updateMany({
-          where: { id },
-          data: { emailDueAt: null, ...(sent && { emailedAt: new Date() }) },
-        });
-      }
-    }
-  }
-}
-
-const toEmail = (title: string, body: string) => ({
-  subject: title,
-  heading: title,
-  paragraphs: body.split(/\s*\n\s*/).filter(Boolean),
-  action: { label: 'Open notifications', url: new URL('/notifications', env.APP_URL).toString() },
-  footer: `You get this email because you have an account with us. To stop these emails, turn them off at ${new URL('/settings', env.APP_URL)}`,
-});

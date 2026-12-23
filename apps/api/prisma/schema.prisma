@@ -376,12 +376,14 @@ model Order {
 }
 
 model OrderItem {
-  id         String @id @default(uuid()) @db.Uuid
-  orderId    String @db.Uuid
+  id         String   @id @default(uuid()) @db.Uuid
+  orderId    String   @db.Uuid
   itemType   String
-  itemId     String @db.Uuid
+  itemId     String   @db.Uuid
   /// The name when it was ordered, so that receipts do not change later
   title      String
+  /// The courses it opens once paid, as they were when it was ordered
+  courseIds  String[] @default([]) @db.Uuid
   pricePaise BigInt
 
   order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
@@ -609,6 +611,10 @@ model Notification {
   body      String?
   readAt    DateTime? @db.Timestamptz
   createdAt DateTime  @default(now()) @db.Timestamptz
+
+  /// A page of this website to open, such as `/orders/...`, and the words for the link
+  link      String?
+  linkLabel String?
 
   announcementId String?   @db.Uuid
   /// When to send the email next. Empty when there is none to send.

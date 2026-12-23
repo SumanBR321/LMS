@@ -144,7 +144,7 @@ function DashboardContent({ data }: { data: Dashboard }) {
 
           <Card>
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-base font-semibold text-[var(--text-heading)]">Announcements</h3>
+              <h3 className="text-base font-semibold text-[var(--text-heading)]">Notifications</h3>
               <Link
                 href="/notifications"
                 className="text-sm font-semibold text-[var(--text-link)] hover:underline"
@@ -153,7 +153,7 @@ function DashboardContent({ data }: { data: Dashboard }) {
               </Link>
             </div>
             {notifications.length === 0 ? (
-              <p className="mt-3 text-sm text-[var(--text-secondary)]">No announcements yet.</p>
+              <p className="mt-3 text-sm text-[var(--text-secondary)]">Nothing yet.</p>
             ) : (
               <ul className="mt-4 divide-y divide-[var(--border-subtle)] text-sm">
                 {notifications.map((n) => (

@@ -1,7 +1,8 @@
 import { logger } from './lib/logger.js';
 import { applyPriceChanges } from './modules/admin/price-changes.routes.js';
 import { removeOldThrottles } from './modules/auth/login-throttle.js';
-import { publishDue, sendDueEmails } from './modules/notifications/announcement.service.js';
+import { publishDue } from './modules/notifications/announcement.service.js';
+import { sendDueEmails } from './modules/notifications/notify.js';
 
 /** Work without a visitor waiting for it. Each job is safe to run on several servers at once. */
 const JOBS = { applyPriceChanges, publishDue, sendDueEmails, removeOldThrottles };

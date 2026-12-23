@@ -41,13 +41,16 @@ export interface Dashboard {
   stats: { enrolled: number; completed: number; progressPct: number; pendingAssignments: number };
   enrollments: MyCourse[];
   nextSession: LiveSession | null;
-  notifications: Omit<Notification, 'readAt'>[];
+  notifications: Pick<Notification, 'id' | 'title' | 'body' | 'createdAt'>[];
 }
 
 export interface Notification {
   id: string;
   title: string;
   body: string | null;
+  /** A page of this website that belongs to it. */
+  link: string | null;
+  linkLabel: string | null;
   readAt: string | null;
   createdAt: string;
 }

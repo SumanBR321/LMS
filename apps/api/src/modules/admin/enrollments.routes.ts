@@ -1,10 +1,12 @@
 import { Router } from 'express';
+import { formatIstDateTime } from '@jaskron/shared';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../../db/prisma.js';
 import { requireCsrf } from '../../middleware/auth.js';
 import { AppError } from '../../middleware/error.js';
 import { hasAccess } from '../learning/enrollment.service.js';
+import { notify } from '../notifications/notify.js';
 import { audit } from './audit.js';
 import {
   contains,
@@ -131,7 +133,7 @@ adminEnrollmentsRouter.post('/enrollments', async (req, res, next) => {
         await tx.user.findFirst({ where: { id: userId, role: 'learner' }, select: { id: true } }),
         await tx.course.findFirst({
           where: { id: courseId, status: 'published', deletedAt: null },
-          select: { id: true },
+          select: { id: true, title: true, slug: true },
         }),
         await tx.enrollment.findUnique({ where: { userId_courseId: { userId, courseId } } }),
       ];
@@ -158,6 +160,12 @@ adminEnrollmentsRouter.post('/enrollments', async (req, res, next) => {
         courseId,
         reason: input.reason,
         expiresAt: input.expiresAt?.toISOString() ?? null,
+      });
+      await notify(tx, userId, {
+        title: `You can now open ${course.title}`,
+        body: `We added this course to your account.${input.expiresAt ? ` You can open it until ${formatIstDateTime(input.expiresAt)}.` : ''}`,
+        link: `/learn/${course.slug}`,
+        linkLabel: 'Start learning',
       });
       return granted;
     });

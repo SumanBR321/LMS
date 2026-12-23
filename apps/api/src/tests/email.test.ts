@@ -46,9 +46,8 @@ process.env.SMTP_URL = `smtp://127.0.0.1:${(smtp.address() as AddressInfo).port}
 const { createApp } = await import('../app.js');
 const { prisma } = await import('../db/prisma.js');
 const { verifyPassword } = await import('../lib/crypto.js');
-const { publish, sendDueEmails } = await import(
-  '../modules/notifications/announcement.service.js'
-);
+const { publish } = await import('../modules/notifications/announcement.service.js');
+const { notify, sendDueEmails } = await import('../modules/notifications/notify.js');
 
 const EMAIL = 'learner@example.test';
 const details = { fullName: 'Test Learner', email: EMAIL, phone: '9876543210' };
@@ -260,6 +259,26 @@ describe('Announcement emails', () => {
     expect(inbox[0]!.body).toContain('New &lt;b&gt;course&lt;/b&gt;');
     expect(await prisma.notification.count({ where: { emailedAt: { not: null } } })).toBe(1);
     expect(await prisma.notification.count({ where: { emailDueAt: { not: null } } })).toBe(0);
+  });
+
+  it('about a purchase are sent even when announcements are turned off', async () => {
+    const buyer = await person(EMAIL, { announcementEmails: false });
+    const unverified = await person('new@example.test', { emailVerifiedAt: null });
+    const message = {
+      title: "You're enrolled: Course",
+      body: 'We received your payment.',
+      link: '/orders/1',
+      linkLabel: 'View receipt',
+    };
+    await prisma.$transaction(async (tx) => {
+      await notify(tx, buyer.id, message);
+      await notify(tx, unverified.id, message);
+    });
+    await sendDueEmails();
+    expect(inbox.map((mail) => mail.to)).toEqual([EMAIL]);
+    expect(inbox[0]!.body).toContain('http://localhost:3000/orders/1');
+    expect(inbox[0]!.body).toContain('View receipt');
+    expect(inbox[0]!.body).not.toContain('/settings');
   });
 
   it('are tried again after a failure, but not for ever', async () => {

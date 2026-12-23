@@ -25,12 +25,12 @@ const createOrderSchema = z
 
 const itemSchema = createOrderSchema.pick({ itemType: true, itemId: true });
 
-/** The current name and price, from the database only (SECURITY-RULES.md Part C-1). */
+/** The current name, price and courses, from the database only (SECURITY-RULES.md Part C-1). */
 async function getItem(
   tx: Prisma.TransactionClient,
   itemType: 'course' | 'bundle',
   itemId: string,
-): Promise<{ title: string; pricePaise: bigint }> {
+): Promise<{ title: string; pricePaise: bigint; courseIds: string[] }> {
   const select = { title: true, pricePaise: true };
   if (itemType === 'course') {
     const course = await tx.course.findFirst({
@@ -38,11 +38,14 @@ async function getItem(
       select,
     });
     if (!course) throw new AppError(404, 'COURSE_NOT_FOUND', 'Course not found');
-    return course;
+    return { ...course, courseIds: [itemId] };
   }
-  const bundle = await tx.bundle.findFirst({ where: { id: itemId, ...availableBundle }, select });
+  const bundle = await tx.bundle.findFirst({
+    where: { id: itemId, ...availableBundle },
+    select: { ...select, courses: { select: { courseId: true } } },
+  });
   if (!bundle) throw new AppError(404, 'BUNDLE_NOT_FOUND', 'Bundle not found');
-  return bundle;
+  return { ...bundle, courseIds: bundle.courses.map((c) => c.courseId) };
 }
 
 /** What the browser needs to open Razorpay for an order. */
@@ -125,7 +128,8 @@ commerceRouter.post('/orders', requireAuth, requireCsrf, checkoutLimiter, async 
 
     // One transaction, so the coupon stays locked until this order counts towards its limits.
     const order = await prisma.$transaction(async (tx) => {
-      const { title, pricePaise: subtotalPaise } = await getItem(tx, itemType, itemId);
+      const item = await getItem(tx, itemType, itemId);
+      const subtotalPaise = item.pricePaise;
       const coupon = input.couponCode
         ? await applyCoupon(tx, { code: input.couponCode, userId, itemId, subtotalPaise })
         : null;
@@ -150,7 +154,15 @@ commerceRouter.post('/orders', requireAuth, requireCsrf, checkoutLimiter, async 
           couponId: coupon?.id ?? null,
           razorpayOrderId: `order_rzp_${crypto.randomBytes(8).toString('hex')}`,
           idempotencyKey,
-          items: { create: { itemType, itemId, title, pricePaise: subtotalPaise } },
+          items: {
+            create: {
+              itemType,
+              itemId,
+              title: item.title,
+              courseIds: item.courseIds,
+              pricePaise: subtotalPaise,
+            },
+          },
         },
       });
     });

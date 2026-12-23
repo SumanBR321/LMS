@@ -22,7 +22,15 @@ notificationsRouter.get('/notifications', requireAuth, async (req, res, next) =>
         where,
         orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
         ...pageOf(paging),
-        select: { id: true, title: true, body: true, readAt: true, createdAt: true },
+        select: {
+          id: true,
+          title: true,
+          body: true,
+          link: true,
+          linkLabel: true,
+          readAt: true,
+          createdAt: true,
+        },
       }),
     ]);
     res.status(200).json({ notifications, unread, total, ...paging });

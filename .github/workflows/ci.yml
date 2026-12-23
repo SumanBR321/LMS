@@ -42,6 +42,17 @@ jobs:
       - run: npm run lint:web
       - run: npm test
       - run: npm run build:api
+      - name: The built API starts
+        env:
+          DATABASE_URL: postgresql://postgres@127.0.0.1:5432/jaskron_lms_test
+          # Made up for this check only.
+          JWT_ACCESS_SECRET: ci-only-ci-only-ci-only-ci-only-ci-only-1
+          REFRESH_TOKEN_PEPPER: ci-only-ci-only-ci-only-ci-only-ci-only-2
+          CSRF_SECRET: ci-only-ci-only-ci-only-ci-only-ci-only-3
+        run: |
+          npm run start:api &
+          for i in $(seq 20); do curl -sf http://localhost:4000/api/v1/courses && exit 0; sleep 1; done
+          exit 1
       - run: npm run build:web
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
