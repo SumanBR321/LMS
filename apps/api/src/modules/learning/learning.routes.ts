@@ -15,6 +15,7 @@ import {
   progressModules,
   summarizeProgress,
 } from './enrollment.service.js';
+import { assertAssignmentPassed, countOpenAssignments } from './assignment.service.js';
 import { assertQuizPassed } from './quiz.service.js';
 
 export const learningRouter = Router();
@@ -52,12 +53,10 @@ learningRouter.get('/me/dashboard', requireAuth, async (req, res, next) => {
       }),
     ]);
     const open = enrollments.filter((e) => e.canLearn);
-    const pendingAssignments = await prisma.assignment.count({
-      where: {
-        courseId: { in: open.map((e) => e.course.id) },
-        submissions: { none: { userId } },
-      },
-    });
+    const pendingAssignments = await countOpenAssignments(
+      userId,
+      open.map((e) => e.course.id),
+    );
 
     res.status(200).json({
       stats: {
@@ -106,6 +105,7 @@ learningRouter.get('/courses/:slug/learn', requireAuth, async (req, res, next) =
                 type: true,
                 body: true,
                 quiz: { select: { id: true } },
+                assignment: { select: { id: true } },
               },
             },
           },
@@ -120,9 +120,11 @@ learningRouter.get('/courses/:slug/learn', requireAuth, async (req, res, next) =
         ...course,
         modules: course.modules.map((m) => ({
           ...m,
-          lessons: m.lessons.map(({ lessonProgress, quiz, ...lesson }) => ({
+          lessons: m.lessons.map(({ lessonProgress, quiz, assignment, ...lesson }) => ({
             ...lesson,
-            hasQuiz: quiz !== null,
+            hasTask:
+              (lesson.type === 'quiz' && quiz !== null) ||
+              (lesson.type === 'assignment' && assignment !== null),
             completed: isLessonDone({ lessonProgress }),
           })),
         })),
@@ -188,6 +190,7 @@ learningRouter.post('/lessons/:id/complete', requireAuth, requireCsrf, async (re
     const userId = req.auth!.sub;
     const lesson = await loadLesson(userId, req.params.id);
     await assertQuizPassed(userId, lesson.id);
+    await assertAssignmentPassed(userId, lesson.id);
     const progress = await completeLesson(userId, lesson.id, lesson.module.courseId);
     res.status(200).json({ progress });
   } catch (err) {

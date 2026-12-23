@@ -1,8 +1,23 @@
+import type { Request } from 'express';
 import rateLimit from 'express-rate-limit';
+import { verifyAccessToken } from '../lib/crypto.js';
+
+/**
+ * Signed-in people are counted one by one, so a classroom behind one internet connection does not
+ * use up a shared limit. A made-up token fails its signature check and counts for the address.
+ */
+function personOrAddress(req: Request): string {
+  try {
+    return `user:${verifyAccessToken(String(req.cookies?.access_token)).sub}`;
+  } catch {
+    return req.ip ?? 'unknown';
+  }
+}
 
 export const defaultApiLimiter = rateLimit({
   windowMs: 60 * 1000,
   limit: 120,
+  keyGenerator: personOrAddress,
   standardHeaders: 'draft-7',
   legacyHeaders: false,
   message: {

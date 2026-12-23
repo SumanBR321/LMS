@@ -255,6 +255,7 @@ model Lesson {
   materials      Material[]
   lessonProgress LessonProgress[]
   quiz           Quiz?
+  assignment     Assignment?
 
   @@index([moduleId])
 }
@@ -520,32 +521,43 @@ model QuizAttempt {
   @@index([userId, quizId])
 }
 
+/// The task of an assignment lesson. The title is the lesson's.
 model Assignment {
-  id           String    @id @default(uuid()) @db.Uuid
-  courseId     String    @db.Uuid
-  title        String
+  id           String   @id @default(uuid()) @db.Uuid
+  lessonId     String   @unique @db.Uuid
   instructions String
-  dueDate      DateTime? @db.Timestamptz
-  createdAt    DateTime  @default(now()) @db.Timestamptz
+  maxScore     Int      @default(100)
+  passingScore Int      @default(50)
+  /// Days after joining the course. Empty means no due date. Late work is still accepted.
+  dueDays      Int?
+  createdAt    DateTime @default(now()) @db.Timestamptz
+  updatedAt    DateTime @updatedAt @db.Timestamptz
 
+  lesson      Lesson       @relation(fields: [lessonId], references: [id], onDelete: Cascade)
   submissions Submission[]
 }
 
+/// One hand-in, or a draft while `submittedAt` is empty
 model Submission {
   id           String    @id @default(uuid()) @db.Uuid
   assignmentId String    @db.Uuid
   userId       String    @db.Uuid
-  fileKey      String?
-  textBody     String?
-  status       String    @default("submitted")
-  grade        String?
+  text         String
+  submittedAt  DateTime? @db.Timestamptz
+  score        Int?
+  /// The highest possible score when it was graded
+  maxScore     Int?
+  passed       Boolean?
   feedback     String?
-  gradedBy     String?   @db.Uuid
   gradedAt     DateTime? @db.Timestamptz
   createdAt    DateTime  @default(now()) @db.Timestamptz
+  updatedAt    DateTime  @updatedAt @db.Timestamptz
 
   assignment Assignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
   user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, assignmentId])
+  @@index([submittedAt])
 }
 
 model Certificate {

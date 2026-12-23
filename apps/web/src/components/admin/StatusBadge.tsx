@@ -37,6 +37,11 @@ const styles = {
     scheduled: ['info', 'Scheduled'],
     sent: ['success', 'Sent'],
   },
+  submission: {
+    waiting: ['warning', 'To grade'],
+    passed: ['success', 'Passed'],
+    returned: ['neutral', 'Not passed'],
+  },
   session: {
     upcoming: ['info', 'Upcoming'],
     past: ['neutral', 'Over'],

@@ -33,7 +33,7 @@ export const formatDiscount = ({ type, value }: Discount) =>
 
 /** The parts of an entry worth reading. The rest are ids. */
 export function auditDetails(metadata: AuditMetadata): string[] {
-  const { reason, changed, from, pricePaise, expiresAt, discount, startsAt, endsAt } = metadata;
+  const { reason, changed, from, pricePaise, expiresAt, discount, startsAt, endsAt, score } = metadata;
   const details: string[] = [];
   if (typeof reason === 'string') details.push(`Reason: ${reason}`);
   if (typeof from === 'string') details.push(`Was ${from}`);
@@ -42,6 +42,7 @@ export function auditDetails(metadata: AuditMetadata): string[] {
     details.push(`Changed: ${names.join(', ')}`);
   }
   if (pricePaise !== undefined) details.push(`Price: ${change<number>(pricePaise, formatInrFromPaise)}`);
+  if (score !== undefined) details.push(`Score: ${change<number>(score, String)}`);
   if (typeof startsAt === 'string') details.push(`Starts: ${formatIstDateTime(startsAt)}`);
   if (typeof endsAt === 'string') details.push(`Ends: ${formatIstDateTime(endsAt)}`);
   if (discount !== undefined) details.push(`Discount: ${change<Discount>(discount, formatDiscount)}`);

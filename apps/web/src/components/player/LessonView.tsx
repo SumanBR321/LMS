@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { BookOpen, CheckCircle2, ChevronLeft, ChevronRight } from 'lucide-react';
 import { FormAlert } from '@/components/auth/FormAlert';
+import { AssignmentPanel } from '@/components/player/AssignmentPanel';
 import { usePlayer } from '@/components/player/CoursePlayer';
 import { QuizPanel } from '@/components/player/QuizPanel';
 import { Button } from '@/components/ui/Button';
@@ -67,7 +68,6 @@ export function LessonView({ lessonId }: { lessonId: string }) {
       />
     );
   }
-  const isQuiz = lesson.type === 'quiz' && lesson.hasQuiz;
   const previous = lessons[index - 1];
   const next = lessons[index + 1];
 
@@ -95,8 +95,11 @@ export function LessonView({ lessonId }: { lessonId: string }) {
         </div>
       )}
 
-      {isQuiz && <QuizPanel lessonId={lesson.id} onPassed={() => markComplete(lesson.id)} />}
-      {!isQuiz && !lesson.body && (
+      {lesson.hasTask && lesson.type === 'quiz' && (
+        <QuizPanel lessonId={lesson.id} onPassed={() => markComplete(lesson.id)} />
+      )}
+      {lesson.hasTask && lesson.type === 'assignment' && <AssignmentPanel lessonId={lesson.id} />}
+      {!lesson.hasTask && !lesson.body && (
         <div className="flex aspect-video flex-col items-center justify-center rounded-[var(--radius-lg)] bg-[var(--navy-950)] px-6 text-center">
           <p className="text-lg font-semibold text-[var(--white)]">{lesson.title}</p>
           <p className="mt-2 text-sm text-[var(--slate-300)]">{notReady[lesson.type]}</p>
@@ -116,9 +119,9 @@ export function LessonView({ lessonId }: { lessonId: string }) {
               <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
               Completed
             </span>
-          ) : isQuiz ? (
+          ) : lesson.hasTask ? (
             <span className="text-sm text-[var(--text-secondary)]">
-              Pass the quiz to complete this lesson
+              Pass the {lesson.type} to complete this lesson
             </span>
           ) : (
             <Button variant="primary" size="md" loading={saving} onClick={() => void handleComplete()}>

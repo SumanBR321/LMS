@@ -63,8 +63,8 @@ export interface PlayerLesson {
   isRequired: boolean;
   body: string | null;
   completed: boolean;
-  /** False for a quiz lesson whose questions are not written yet. */
-  hasQuiz: boolean;
+  /** True when the questions of a quiz, or the task of an assignment, have been written. */
+  hasTask: boolean;
 }
 
 export interface PlayerCourse {
@@ -161,6 +161,48 @@ export const saveAnswers = (id: string, answers: (number | null)[]) =>
     method: 'PUT',
     body: JSON.stringify({ answers }),
   });
+
+export interface MySubmission {
+  id: string;
+  text: string;
+  submittedAt: string;
+  late: boolean;
+  /** The rest is empty until it is graded. */
+  gradedAt: string | null;
+  score: number | null;
+  maxScore: number | null;
+  passed: boolean | null;
+  feedback: string | null;
+}
+
+export interface MyAssignment {
+  instructions: string;
+  maxScore: number;
+  passingScore: number;
+  dueAt: string | null;
+  status: 'open' | 'waiting' | 'passed' | 'returned';
+  draft: string | null;
+  /** Newest first. */
+  submissions: MySubmission[];
+}
+
+export interface AssignmentRow {
+  lessonId: string;
+  title: string;
+  course: { title: string; slug: string };
+  assignment: Pick<MyAssignment, 'dueAt' | 'status'> & { score: number | null; maxScore: number };
+}
+
+export const saveDraft = (lessonId: string, text: string) =>
+  apiClient<void>(`/lessons/${lessonId}/assignment/draft`, {
+    method: 'PUT',
+    body: JSON.stringify({ text }),
+  });
+export const submitAssignment = (lessonId: string, text: string) =>
+  apiClient<{ assignment: MyAssignment }>(`/lessons/${lessonId}/assignment/submissions`, {
+    method: 'POST',
+    body: JSON.stringify({ text }),
+  }).then((res) => res.assignment);
 
 export const markRead = (id: string) =>
   apiClient<void>(`/me/notifications/${id}/read`, { method: 'PUT' });

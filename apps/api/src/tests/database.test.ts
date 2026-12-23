@@ -7,6 +7,7 @@ import { createApp } from '../app.js';
 import { prisma } from '../db/prisma.js';
 import { authLimiter, contactLimiter, defaultApiLimiter } from '../middleware/rateLimit.js';
 import { applyPriceChanges } from '../modules/admin/price-changes.routes.js';
+import { countLoginAttempt } from '../modules/auth/login-throttle.js';
 import { sendSessionReminders } from '../modules/learning/session-reminders.js';
 import { publishDue } from '../modules/notifications/announcement.service.js';
 import { generateOpaqueToken, hashPassword, hashToken, signAccessToken } from '../lib/crypto.js';
@@ -20,6 +21,7 @@ function resetLimits() {
   for (const ip of ['127.0.0.1', '::1', '::ffff:127.0.0.1']) {
     defaultApiLimiter.resetKey(ip);
     contactLimiter.resetKey(ip);
+    authLimiter.resetKey(ip);
   }
 }
 
@@ -591,6 +593,18 @@ describe('Public catalog', () => {
   });
 });
 
+describe('Request limits', () => {
+  it('counts signed-in people one by one, and made-up tokens by address', async () => {
+    const [first, second] = [cookiesFor(await createUser()), cookiesFor(await createUser())];
+    const get = (cookie: string) => request(app).get('/api/v1/me/sessions').set('Cookie', cookie);
+    const left = async (cookie: string) =>
+      Number(/remaining=(\d+)/.exec((await get(cookie)).get('RateLimit') ?? '')?.[1]);
+    expect([await left(first), await left(first), await left(second)]).toEqual([119, 118, 119]);
+    const forged = `${first.split(';')[0]!.slice(0, -4)}AAAA`;
+    expect([await left(forged), await left('access_token=x')]).toEqual([119, 118]);
+  });
+});
+
 describe('Login lockout', () => {
   const PASSWORD = 'a-good-password';
   /** Without the limit per address, so only the limit per account can stop it. */
@@ -621,10 +635,9 @@ describe('Login lockout', () => {
   });
 
   it('locks longer every time, up to 15 minutes', async () => {
-    const { email } = await newUser();
     const minutes = [];
     for (let i = 0; i < 11; i++) {
-      await logIn(email, 'wrong');
+      await countLoginAttempt('someone@example.test');
       const { lockedUntil } = await prisma.loginThrottle.findFirstOrThrow();
       if (lockedUntil) minutes.push(Math.round((lockedUntil.getTime() - Date.now()) / 60_000));
       await prisma.loginThrottle.updateMany({ data: { lockedUntil: null } });
@@ -1342,6 +1355,11 @@ describe('Admin students and enrollments', () => {
       ['delete', `/announcements/${course.id}`],
       ['get', `/lessons/${course.id}/quiz`],
       ['put', `/lessons/${course.id}/quiz`],
+      ['get', `/lessons/${course.id}/assignment`],
+      ['put', `/lessons/${course.id}/assignment`],
+      ['get', '/submissions'],
+      ['get', `/submissions/${course.id}`],
+      ['put', `/submissions/${course.id}/grade`],
       ['get', '/live-sessions'],
       ['post', '/live-sessions'],
       ['put', `/live-sessions/${course.id}`],
@@ -2243,6 +2261,130 @@ describe('Quizzes', () => {
     }
     const video = await createLesson(course.id);
     expect((await admin.get(`/lessons/${video.id}/quiz`)).status).toBe(404);
+  });
+});
+
+describe('Assignments', () => {
+  const task = (over: Body = {}): Body => ({
+    instructions: 'Audit the sample API and write down what you find.',
+    maxScore: 100,
+    passingScore: 50,
+    dueDays: 7,
+    ...over,
+  });
+  async function setUp() {
+    const admin = await signInAdmin();
+    const [learner, course] = [await createUser(), await createCourse()];
+    const lesson = await createLesson(course.id);
+    await prisma.lesson.update({ where: { id: lesson.id }, data: { type: 'assignment' } });
+    await prisma.enrollment.create({ data: { userId: learner.id, courseId: course.id } });
+    expect((await admin.put(`/lessons/${lesson.id}/assignment`, task())).status).toBe(204);
+    const call = (user: { id: string; role: UserRole }) => (
+      method: 'get' | 'post' | 'put',
+      path: string,
+      body?: Body,
+    ) =>
+      request(app)
+        [method](`/api/v1${path}`)
+        .set('Cookie', cookiesFor(user))
+        .set('X-CSRF-Token', CSRF)
+        .send(body);
+    const as = call(learner);
+    const path = `/lessons/${lesson.id}/assignment`;
+    const handIn = (text = 'My findings are these.') => as('post', `${path}/submissions`, { text });
+    const waiting = async () => (await admin.get('/submissions?status=waiting')).body.submissions;
+    const grade = async (score: number, feedback = 'Look at the second endpoint again.') =>
+      admin.put(`/submissions/${(await waiting())[0].id}/grade`, { score, feedback });
+    return { admin, learner, course, lesson, call, as, path, handIn, waiting, grade };
+  }
+
+  it('goes from draft to feedback to a second try that passes', async () => {
+    const { admin, learner, as, path, handIn, waiting, grade, lesson } = await setUp();
+    await as('put', `${path}/draft`, { text: 'Half an idea' });
+    expect((await as('get', path)).body.assignment).toMatchObject({
+      status: 'open',
+      draft: 'Half an idea',
+    });
+    // Drafts are private.
+    expect((await admin.get('/submissions')).body.total).toBe(0);
+    expect((await as('get', '/me/dashboard')).body.stats.pendingAssignments).toBe(1);
+
+    expect((await handIn()).body.assignment).toMatchObject({ status: 'waiting', draft: null });
+    expect((await handIn()).body.error.code).toBe('ALREADY_SUBMITTED');
+    expect((await as('put', `${path}/draft`, { text: 'More' })).status).toBe(409);
+    expect((await admin.get('/dashboard')).body.submissionsToGrade).toBe(1);
+    expect((await as('get', '/me/dashboard')).body.stats.pendingAssignments).toBe(0);
+
+    expect((await grade(40)).status).toBe(204);
+    expect((await as('get', path)).body.assignment).toMatchObject({
+      status: 'returned',
+      submissions: [{ score: 40, passed: false, feedback: 'Look at the second endpoint again.' }],
+    });
+    expect((await as('post', `/lessons/${lesson.id}/complete`)).body.error.code).toBe(
+      'ASSIGNMENT_NOT_PASSED',
+    );
+    await handIn('Better findings now.');
+    const [second] = await waiting();
+    const opened = (await admin.get(`/submissions/${second.id}`)).body.submission;
+    expect(opened).toMatchObject({ text: 'Better findings now.', earlier: [{ score: 40 }] });
+    await grade(50);
+    expect((await as('get', '/me/assignments')).body.assignments).toMatchObject([
+      { lessonId: lesson.id, assignment: { status: 'passed', score: 50, maxScore: 100 } },
+    ]);
+    const enrollment = await prisma.enrollment.findFirstOrThrow({ where: { userId: learner.id } });
+    expect(enrollment.status).toBe('completed');
+    expect((await handIn()).status).toBe(409);
+    const told = await prisma.notification.findMany({ orderBy: { createdAt: 'asc' } });
+    expect(told.map((n) => n.body!.slice(0, 18))).toEqual(['You got 40 of 100.', 'You got 50 of 100.']);
+    const { logs } = (await admin.get('/audit-log?area=submissions')).body;
+    expect(logs[0]).toMatchObject({ action: 'submission.graded', metadata: { score: 50 } });
+    expect(JSON.stringify(logs)).not.toContain('findings');
+  });
+
+  it('takes one hand-in when the button is clicked twice', async () => {
+    const { handIn } = await setUp();
+    const results = await Promise.all([handIn(), handIn()]);
+    expect(results.map((r) => r.status).sort()).toEqual([201, 409]);
+    expect(await prisma.submission.count()).toBe(1);
+  });
+
+  it('counts the due date from joining, and still takes late work', async () => {
+    const { learner, as, path, handIn, waiting } = await setUp();
+    await prisma.enrollment.updateMany({
+      where: { userId: learner.id },
+      data: { enrolledAt: new Date(Date.now() - 8 * 86_400_000) },
+    });
+    expect((await handIn()).body.assignment.submissions[0].late).toBe(true);
+    expect((await waiting())[0].late).toBe(true);
+    expect(new Date((await as('get', path)).body.assignment.dueAt).getTime()).toBeLessThan(Date.now());
+  });
+
+  it('corrects a grade without taking a completed lesson away', async () => {
+    const { admin, learner, handIn, waiting, as, path } = await setUp();
+    await handIn();
+    const [{ id }] = await waiting();
+    const set = (score: number) => admin.put(`/submissions/${id}/grade`, { score, feedback: null });
+    expect((await set(101)).body.error.code).toBe('SCORE_TOO_HIGH');
+    await set(80);
+    await set(30);
+    expect((await as('get', path)).body.assignment.status).toBe('returned');
+    const done = await prisma.lessonProgress.findFirstOrThrow({ where: { userId: learner.id } });
+    expect(done.status).toBe('completed');
+  });
+
+  it("refuses strangers, and hides one learner's work from another", async () => {
+    const { call, path, handIn, course, admin, lesson } = await setUp();
+    await handIn('Only for the teacher.');
+    expect((await call(await createUser())('get', path)).status).toBe(403);
+    const classmate = await createUser();
+    await prisma.enrollment.create({ data: { userId: classmate.id, courseId: course.id } });
+    const seen = await call(classmate)('get', path);
+    expect(seen.body.assignment).toMatchObject({ status: 'open', submissions: [] });
+    expect((await request(app).get(`/api/v1${path}`)).status).toBe(401);
+    expect((await call(classmate)('post', `${path}/submissions`, { text: 'x' })).status).toBe(400);
+    for (const over of [{ passingScore: 101 }, { instructions: '' }, { dueDays: 0 }]) {
+      expect((await admin.put(`/lessons/${lesson.id}/assignment`, task(over))).status).toBe(400);
+    }
   });
 });
 

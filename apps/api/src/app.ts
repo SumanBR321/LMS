@@ -17,6 +17,7 @@ import { webhookRouter } from './modules/commerce/webhook.routes.js';
 import { notificationsRouter } from './modules/notifications/notifications.routes.js';
 import { contactRouter } from './modules/contact/contact.routes.js';
 import { learningRouter } from './modules/learning/learning.routes.js';
+import { assignmentRouter } from './modules/learning/assignment.routes.js';
 import { quizRouter } from './modules/learning/quiz.routes.js';
 import { adminRouter } from './modules/admin/admin.routes.js';
 
@@ -63,6 +64,7 @@ export function createApp() {
   app.use('/api/v1', commerceRouter);
   app.use('/api/v1', learningRouter);
   app.use('/api/v1', quizRouter);
+  app.use('/api/v1', assignmentRouter);
   app.use('/api/v1/admin', adminRouter);
 
   app.use(notFoundHandler);

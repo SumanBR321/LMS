@@ -63,6 +63,11 @@ function Overview({ data }: { data: AdminDashboard }) {
           {plural(data.deletionRequests, 'student')} asked for their account to be deleted.
         </Attention>
       )}
+      {data.submissionsToGrade > 0 && (
+        <Attention href="/admin/assignments">
+          {plural(data.submissionsToGrade, 'assignment')} waiting to be graded.
+        </Attention>
+      )}
       {data.newMessages > 0 && (
         <Attention href="/admin/messages">
           {plural(data.newMessages, 'contact message')} waiting for an answer.

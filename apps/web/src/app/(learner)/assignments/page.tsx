@@ -1,62 +1,74 @@
-import Link from 'next/link';
-import { DashboardShell } from '@/components/layout/DashboardShell';
-import { LEARNER_NAV_ITEMS } from '@/lib/learner-nav';
-import { Card } from '@/components/ui/Card';
-import { Badge, type BadgeVariant } from '@/components/ui/Badge';
-import { Button } from '@/components/ui/Button';
-import { ASSIGNMENTS, type AssignmentItem } from '@/lib/mock-learner';
+'use client';
 
-const statusBadge: Record<AssignmentItem['status'], { label: string; variant: BadgeVariant }> = {
-  not_started: { label: 'Pending', variant: 'neutral' },
-  submitted: { label: 'Submitted', variant: 'info' },
-  under_review: { label: 'Under Review', variant: 'warning' },
-  graded: { label: 'Graded', variant: 'success' },
-};
+import Link from 'next/link';
+import { ClipboardList } from 'lucide-react';
+import { formatIstDateTime } from '@jaskron/shared';
+import { PageHeader } from '@/components/admin/PageHeader';
+import { DashboardShell } from '@/components/layout/DashboardShell';
+import { LoadState } from '@/components/learner/LoadState';
+import { ASSIGNMENT_STATUS } from '@/components/player/AssignmentPanel';
+import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
+import { Card } from '@/components/ui/Card';
+import { EmptyState } from '@/components/ui/Feedback';
+import { LEARNER_NAV_ITEMS } from '@/lib/learner-nav';
+import type { AssignmentRow } from '@/lib/learning-api';
+import { useApi } from '@/lib/use-api';
 
 export default function AssignmentsPage() {
+  const { data, error, reload } = useApi<{ assignments: AssignmentRow[] }>('/me/assignments');
   return (
     <DashboardShell title="Assignments" navItems={LEARNER_NAV_ITEMS}>
       <div className="space-y-6">
-        <div>
-          <h2 className="text-2xl font-semibold text-[var(--text-heading)]">Assignments</h2>
-          <p className="mt-1 text-sm text-[var(--text-secondary)]">
-            Submit practical coursework and review instructor feedback.
-          </p>
-        </div>
-
-        <div className="space-y-4">
-          {ASSIGNMENTS.map((item) => {
-            const badge = statusBadge[item.status];
-            return (
-              <Card key={item.id} compact className="flex flex-wrap items-center justify-between gap-4">
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-xs font-medium text-[var(--text-muted)]">
-                      {item.courseTitle}
-                    </span>
-                    <Badge variant={badge.variant}>{badge.label}</Badge>
-                    {item.score && (
-                      <span className="text-xs font-semibold tabular-nums text-[#0A7C34]">
-                        Score: {item.score}
-                      </span>
-                    )}
-                  </div>
-                  <h3 className="mt-1.5 text-base font-semibold text-[var(--text-heading)]">
-                    {item.title}
-                  </h3>
-                  <p className="mt-1 text-xs text-[var(--text-secondary)]">Due: {item.dueDate}</p>
-                </div>
-                <Link href={`/assignments/${item.id}`}>
-                  <Button variant={item.status === 'not_started' ? 'primary' : 'secondary'} size="md">
-                    {item.status === 'not_started' ? 'Submit' : 'View details'}
-                  </Button>
-                </Link>
-              </Card>
-            );
-          })}
-        </div>
+        <PageHeader title="Assignments" description="Practical work in your courses, and the feedback on it." />
+        {!data ? (
+          <LoadState error={error} onRetry={reload} />
+        ) : data.assignments.length === 0 ? (
+          <EmptyState
+            icon={<ClipboardList className="h-8 w-8" aria-hidden="true" />}
+            title="No assignments yet"
+            description="Assignments in your courses will appear here."
+          />
+        ) : (
+          <ul className="space-y-4">
+            {data.assignments.map(({ lessonId, title, course, assignment }) => {
+              const [variant, label] = ASSIGNMENT_STATUS[assignment.status];
+              const todo = assignment.status === 'open' || assignment.status === 'returned';
+              return (
+                <li key={lessonId}>
+                  <Card compact className="flex flex-wrap items-center justify-between gap-4">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-medium text-[var(--text-secondary)]">
+                          {course.title}
+                        </span>
+                        <Badge variant={variant}>{label}</Badge>
+                      </div>
+                      <h3 className="mt-1.5 text-base font-semibold break-words text-[var(--text-heading)]">
+                        {title}
+                      </h3>
+                      <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                        {[
+                          assignment.score !== null &&
+                            `${assignment.score} of ${assignment.maxScore} points`,
+                          todo && assignment.dueAt && `Due ${formatIstDateTime(assignment.dueAt)}`,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </p>
+                    </div>
+                    <Link href={`/learn/${course.slug}/lessons/${lessonId}`} aria-label={`Open ${title}`}>
+                      <Button variant={todo ? 'primary' : 'secondary'} size="md">
+                        Open
+                      </Button>
+                    </Link>
+                  </Card>
+                </li>
+              );
+            })}
+          </ul>
+        )}
       </div>
     </DashboardShell>
   );
 }
-

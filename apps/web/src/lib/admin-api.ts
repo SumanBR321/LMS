@@ -104,6 +104,40 @@ export interface QuizInput {
   questions: QuizQuestionInput[];
 }
 
+export interface AssignmentInput {
+  instructions: string;
+  maxScore: number;
+  passingScore: number;
+  dueDays: number | null;
+}
+
+export interface AdminAssignment {
+  lesson: { id: string; title: string; courseId: string; courseTitle: string };
+  assignment: AssignmentInput | null;
+}
+
+export interface AdminSubmissionRow {
+  id: string;
+  learner: Learner;
+  title: string;
+  courseTitle: string;
+  submittedAt: string;
+  late: boolean;
+  status: 'waiting' | 'passed' | 'returned';
+  score: number | null;
+  maxScore: number;
+}
+
+export interface AdminSubmission extends AdminSubmissionRow {
+  text: string;
+  instructions: string;
+  passingScore: number;
+  feedback: string | null;
+  gradedAt: string | null;
+  /** Earlier hand-ins of the same student, newest first. */
+  earlier: { id: string; submittedAt: string; score: number | null; feedback: string | null }[];
+}
+
 export interface AdminQuiz {
   lesson: { id: string; title: string; courseId: string; courseTitle: string };
   quiz: QuizInput | null;
@@ -360,6 +394,7 @@ export interface AdminDashboard {
   paymentsToReview: number;
   deletionRequests: number;
   newMessages: number;
+  submissionsToGrade: number;
 }
 
 const send = <T>(method: 'POST' | 'PUT' | 'DELETE', path: string, body?: object) =>
@@ -453,6 +488,11 @@ export const saveAnnouncement = (id: string, input: AnnouncementInput) =>
   send<{ announcement: AdminAnnouncement }>('PUT', `/announcements/${id}`, input);
 export const deleteAnnouncement = (id: string) => send<void>('DELETE', `/announcements/${id}`);
 
+export const saveAssignment = (lessonId: string, input: AssignmentInput) =>
+  send<void>('PUT', `/lessons/${lessonId}/assignment`, input);
+export const gradeSubmission = (id: string, grade: { score: number; feedback: string | null }) =>
+  send<void>('PUT', `/submissions/${id}/grade`, grade);
+
 export const saveQuiz = (lessonId: string, input: QuizInput) =>
   send<void>('PUT', `/lessons/${lessonId}/quiz`, input);
 
@@ -504,6 +544,12 @@ export const fieldLabels: Record<string, string> = {
   durationMin: 'Length',
   joinUrl: 'Meeting link',
   questions: 'Questions',
+  instructions: 'Task',
+  maxScore: 'Highest score',
+  passingScore: 'Score to pass',
+  dueDays: 'Days to finish',
+  score: 'Score',
+  feedback: 'Feedback',
   passingPct: 'Score to pass',
   maxAttempts: 'Attempts',
   sendEmail: 'Email',

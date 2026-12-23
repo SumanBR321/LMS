@@ -242,13 +242,13 @@ export function CurriculumEditor({
                       </p>
                     </div>
                     <div className="flex items-center">
-                      {lesson.type === 'quiz' && (
+                      {(lesson.type === 'quiz' || lesson.type === 'assignment') && (
                         <Link
-                          href={`/admin/courses/${courseId}/quiz/${lesson.id}`}
-                          aria-label={`Questions of ${lesson.title}`}
+                          href={`/admin/courses/${courseId}/${lesson.type}/${lesson.id}`}
+                          aria-label={`${lesson.type === 'quiz' ? 'Questions' : 'Task'} of ${lesson.title}`}
                           className="mr-2 text-sm font-medium text-[var(--text-link)] hover:underline"
                         >
-                          Questions
+                          {lesson.type === 'quiz' ? 'Questions' : 'Task'}
                         </Link>
                       )}
                       <IconButton

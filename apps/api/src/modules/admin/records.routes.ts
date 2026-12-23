@@ -5,6 +5,7 @@ import { prisma } from '../../db/prisma.js';
 import { webhookPayloadSchema } from '../commerce/webhook.service.js';
 import { requireCsrf } from '../../middleware/auth.js';
 import { AppError } from '../../middleware/error.js';
+import { toGrade } from './assignments.routes.js';
 import { audit } from './audit.js';
 import { id, learnerMatches, pageOf, pageSchema, reason, searchSchema } from './fields.js';
 import { orderSelect, toOrderRows } from './orders.js';
@@ -49,6 +50,7 @@ adminRecordsRouter.get('/dashboard', async (req, res, next) => {
       paymentsToReview,
       deletionRequests,
       newMessages,
+      submissionsToGrade,
     ] = await Promise.all([
       prisma.user.count({ where: { role: 'learner' } }),
       prisma.user.count({ where: { role: 'learner', createdAt: inPeriod } }),
@@ -78,6 +80,7 @@ adminRecordsRouter.get('/dashboard', async (req, res, next) => {
         where: { deletionRequestedAt: { not: null }, status: { not: 'suspended' } },
       }),
       prisma.contactMessage.count({ where: { handledAt: null } }),
+      prisma.submission.count({ where: toGrade }),
     ]);
 
     const top = perCourse.slice(0, 4);
@@ -97,6 +100,7 @@ adminRecordsRouter.get('/dashboard', async (req, res, next) => {
       paymentsToReview,
       deletionRequests,
       newMessages,
+      submissionsToGrade,
     });
   } catch (err) {
     next(err);
@@ -216,7 +220,8 @@ adminRecordsRouter.put('/payments/events/:id/handled', requireCsrf, async (req, 
 const AREAS = {
   students: ['user'],
   enrollments: ['enrollment'],
-  courses: ['course', 'module', 'lesson', 'quiz', 'category'],
+  courses: ['course', 'module', 'lesson', 'quiz', 'assignment', 'category'],
+  submissions: ['submission'],
   bundles: ['bundle'],
   coupons: ['coupon'],
   payments: ['payment'],
